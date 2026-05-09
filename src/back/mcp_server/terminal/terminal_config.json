@@ -1,0 +1,4 @@
+{
+  "command": "python",
+  "args": ["terminal_server.py"]
+}

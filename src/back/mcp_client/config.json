@@ -1,0 +1,39 @@
+{
+    "mcpServers": {
+
+        "weather": {
+            "command": "uv",
+            "args": [
+                "--directory",
+                "./mcp_server/weather",
+                "run",
+                "main.py"
+            ]
+        },
+        "home-assistant": {
+            "command": "uv",
+            "args": [
+                "run",
+                "./mcp_server/HA/main.py"
+            ]
+        },
+        "query": {
+            "command": "uv",
+            "args": [
+                "run",
+                "./mcp_server/query/main.py"
+            ]
+        },
+        "opencode": {
+            "command": "python3",
+            "args": [
+                "./mcp_server/opencode/main.py"
+            ]
+        },
+        "web-search": {
+            "command": "npx",
+            "args": ["-y", "mcp-search-server"]
+        }
+
+    }
+}

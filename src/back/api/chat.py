@@ -1,0 +1,44 @@
+import os
+from fastapi import FastAPI, HTTPException
+from global_var import global_var
+from classes import ChatCompletionRequest
+import time
+from extract import Extractor
+from sl import save_conver_history
+from mcp_client.client import create_chat_completion
+async def chat_completions_imp(request: ChatCompletionRequest):
+    try:
+        global_var.conver_history_plus.append({
+                        "role": "user", "content": request.messages[-1].content
+                    })
+        global_var.today_conver_history_plus.append({
+                        "role": "user", "content": request.messages[-1].content
+                    })
+        presend:ChatCompletionRequest =ChatCompletionRequest (
+            model=request.model,
+            messages = global_var.conver_history_plus,
+            temperature=request.temperature,
+            top_p=request.top_p,
+            n=request.n,
+            stream=False,
+            stop=request.stop,
+            max_tokens=request.max_tokens,
+            presence_penalty=request.presence_penalty,
+            frequency_penalty=request.frequency_penalty,
+            user=request.user,
+            chat_id=request.chat_id
+        )
+        decider_response = await create_chat_completion(presend)
+
+        decider_response_content = decider_response.choices[0].message.content
+        await save_conver_history()
+        emo, content_rm_mem_emo = Extractor()._extract_emo_from_content(decider_response_content)
+        think, content_clean = Extractor()._extract_think_from_content(content_rm_mem_emo)
+        # if Extractor()._extract_photo_from_content(content_clean):
+            
+        if think:   
+            global_var.inf += think + "\n"
+        return content_clean
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

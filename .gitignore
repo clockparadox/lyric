@@ -1,0 +1,8 @@
+/.python-version
+/.ruff_cache
+/.venv
+/pyproject.toml
+/uv.lock
+/src/back/.env
+*.env
+/node_modules
