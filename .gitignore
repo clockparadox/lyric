@@ -1,6 +1,8 @@
 /.python-version
 /.ruff_cache
 /.venv
+__pycache__/
+.pytest_cache/
 /pyproject.toml
 /uv.lock
 /src/back/.env
