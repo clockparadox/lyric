@@ -4,12 +4,11 @@ import sys
 import os
 import uuid
 import time
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 from dataclasses import dataclass
 from fastapi import HTTPException
-import requests
 from pydantic import BaseModel, Field
 
 from global_var import global_var
@@ -282,13 +281,10 @@ class MCPClientAPI:
         return result
 
     def _format_tool_result_content(self, content):
-        """格式化工具返回的内容，确保是字符串"""
         if isinstance(content, str):
-            # 如果是字符串，直接返回
             return content
         elif hasattr(content, 'text'):
-            # 如果是类似TextContent的对象，提取text属性
-            return content.text if hasattr(content, 'text') else str(content)
+            return content.text
         elif isinstance(content, dict) or isinstance(content, list):
             # 如果是字典或列表，转换为JSON字符串
             try:
@@ -329,6 +325,7 @@ class MCPClientAPI:
 3. 一次可以调用多个工具
 4. 工具调用结果会自动添加到对话中
 5. 所有任务类的操作请直接调用opencode工具进行处理，如操作命令行、操作文件等
+6. 你拥有技能系统：先使用 list_skills 查看可用技能，再使用 load_skill 加载相关技能的完整指令来获取专业化指导。这可以帮助你更好地完成代码审查、调试、头脑风暴、系统管理等专业性任务
 
 核心任务
 工具调用完成后或不需要工具调用时，你需要实时分析用户输入，做出以下2个方面的决策。每个决策都必须严格按照规定的XML标签格式输出，不要更改标签内容！

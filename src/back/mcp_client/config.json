@@ -33,6 +33,15 @@
         "web-search": {
             "command": "npx",
             "args": ["-y", "mcp-search-server"]
+        },
+        "skills": {
+            "command": "uv",
+            "args": [
+                "--directory",
+                "./mcp_server/skills",
+                "run",
+                "main.py"
+            ]
         }
 
     }
