@@ -2,12 +2,18 @@ import os
 import json
 import logging
 import time
+import ssl
+import random
+import re
+import base64
 from datetime import datetime
 from typing import Optional
 
 import requests
+import mistune
 from dotenv import load_dotenv
 from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from markitdown import MarkItDown
 from funasr import AutoModel
 
@@ -23,6 +29,8 @@ TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_BASE_URL = os.getenv("TELEGRAM_BASE_URL", "https://api.telegram.org")
 TELEGRAM_SSL_VERIFY = os.getenv("TELEGRAM_SSL_VERIFY", "true").lower() != "false"
 VOICE = os.getenv("VOICE", "0")
+# Long-polling timeout in seconds; shorter values reduce GFW detection window
+POLLING_TIMEOUT = int(os.getenv("POLLING_TIMEOUT", "30"))
 
 TELEGRAM_API_URL = f"{TELEGRAM_BASE_URL}/bot{TELEGRAM_TOKEN}"
 TELEGRAM_FILE_URL = f"{TELEGRAM_BASE_URL}/file/bot{TELEGRAM_TOKEN}"
@@ -37,15 +45,31 @@ md = MarkItDown()
 model = None
 offset: Optional[int] = None
 
-telegram_session = requests.Session()
+
+def _create_telegram_session() -> requests.Session:
+    session = requests.Session()
+    retry_strategy = Retry(
+        total=3,
+        backoff_factor=0.5,
+        status_forcelist=[429, 500, 502, 503, 504],
+        allowed_methods=["GET", "POST"],
+    )
+    adapter = HTTPAdapter(
+        max_retries=retry_strategy,
+        pool_connections=2,
+        pool_maxsize=2,
+        pool_block=True,
+    )
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
+
+
+telegram_session: requests.Session = _create_telegram_session()
 chat_session = requests.Session()
 
 chat_adapter = HTTPAdapter(pool_connections=1, pool_maxsize=1)
 chat_session.mount("http://", chat_adapter)
-
-import re
-import base64
-import mistune
 
 
 def md_to_plain_via_html(md_text: str) -> str:
@@ -85,22 +109,45 @@ def encode_local_image(image_path):
 
 
 def get_updates() -> dict:
-    global offset
-    params = {"timeout": 60}
+    global offset, telegram_session
+    params = {"timeout": POLLING_TIMEOUT}
     if offset is not None:
         params["offset"] = offset
-    try:
-        response = telegram_session.get(
-            f"{TELEGRAM_API_URL}/getUpdates",
-            params=params,
-            timeout=(10, 90),
-            verify=TELEGRAM_SSL_VERIFY,
-        )
-        response.raise_for_status()
-        return response.json()
-    except requests.RequestException as e:
-        logger.error(f"Failed to get updates: {e}")
-        return {"ok": False, "result": []}
+
+    max_retries = 3
+    for attempt in range(max_retries):
+        try:
+            response = telegram_session.get(
+                f"{TELEGRAM_API_URL}/getUpdates",
+                params=params,
+                timeout=(10, POLLING_TIMEOUT + 30),
+                verify=TELEGRAM_SSL_VERIFY,
+            )
+            response.raise_for_status()
+            return response.json()
+        except (requests.exceptions.SSLError, ssl.SSLError) as e:
+            logger.warning(
+                f"SSL error on attempt {attempt + 1}/{max_retries}: {e}"
+            )
+            telegram_session.close()
+            telegram_session = _create_telegram_session()
+            if attempt < max_retries - 1:
+                delay = random.uniform(2, 5) * (attempt + 1)
+                logger.info(f"Reconnecting in {delay:.1f}s...")
+                time.sleep(delay)
+        except requests.exceptions.ConnectionError as e:
+            logger.warning(
+                f"Connection error on attempt {attempt + 1}/{max_retries}: {e}"
+            )
+            if attempt < max_retries - 1:
+                delay = random.uniform(1, 3) * (attempt + 1)
+                time.sleep(delay)
+        except requests.RequestException as e:
+            logger.error(f"Failed to get updates: {e}")
+            return {"ok": False, "result": []}
+
+    logger.error(f"get_updates failed after {max_retries} attempts")
+    return {"ok": False, "result": []}
 
 
 def send_message(chat_id: int, text: str) -> bool:
@@ -395,15 +442,25 @@ def main():
         disable_update=True,
     )
 
+    consecutive_failures = 0
     while True:
         try:
             updates_data = get_updates()
 
             if updates_data.get("ok"):
+                consecutive_failures = 0
                 updates = updates_data.get("result", [])
                 if updates:
                     process_updates(updates)
-            time.sleep(0.1)
+                time.sleep(0.1)
+            else:
+                consecutive_failures += 1
+                backoff = min(2 ** consecutive_failures, 60)
+                logger.warning(
+                    f"Polling failed, backing off {backoff}s "
+                    f"(failure #{consecutive_failures})"
+                )
+                time.sleep(backoff)
 
         except Exception as e:
             logger.error(f"Unexpected error: {e}")

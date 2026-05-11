@@ -191,7 +191,7 @@ class TestGetUpdatesUrl:
         assert result["ok"] is True
         args, kwargs = mock_get.call_args
         assert kwargs["verify"] is False
-        assert kwargs["timeout"] == (10, 90)
+        assert kwargs["timeout"] == (10, telebot.POLLING_TIMEOUT + 30)
 
 
 def test_tokens():

@@ -7,13 +7,6 @@ echo "=== Lyric Bot ==="
 echo "API server:  python src/back/main.py <username> <mcp_config.json>"
 echo "Telegram bot: python src/back/telebot.py"
 echo ""
-echo "Direct mode (no GFW):"
-echo "  Set TELEGRAM_BASE_URL=https://api.telegram.org in .env (default)"
-echo ""
-echo "Proxy mode (behind GFW):"
-echo "  Set TELEGRAM_BASE_URL=https://your-proxy.com in .env"
-echo "  Deploy nginx-hk.conf to your proxy server"
-echo ""
 
 "$DIR/.venv/bin/python" "$BACK_DIR/main.py" "${1:-lyric}" "${2:-$BACK_DIR/mcp_client/config.json}" &
 API_PID=$!
