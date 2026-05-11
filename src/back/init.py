@@ -15,7 +15,6 @@ load_dotenv()
 logger = logging.getLogger("dec")
 
 _persistence_task: asyncio.Task | None = None
-_last_persist_date: str = ""
 
 
 def _get_tz():
@@ -50,12 +49,10 @@ async def _write_lastupdate() -> None:
 
 
 async def try_persist_memory() -> bool:
-    """Try to persist (vectorize) recent conversation memory into Neo4j.
+    """Persist conversation memory into Neo4j if enough days have accumulated.
 
     Returns True if persistence ran, False otherwise.
     """
-    global _last_persist_date
-
     retention = int(os.getenv("MEM_RETENTION_TIME", 3))
     today = _get_today_str()
     lastupdate = await _read_lastupdate()
@@ -67,8 +64,6 @@ async def try_persist_memory() -> bool:
         return False
 
     if lastupdate:
-        if lastupdate == today:
-            return False
         if lastupdate in global_var.recent_conver[:retention - 1]:
             return False
         if not (lastupdate < global_var.recent_conver[0]):
@@ -97,7 +92,6 @@ async def try_persist_memory() -> bool:
         response = await mem.create_from_str(data)
         if response.get("status") == "success":
             await _write_lastupdate()
-            _last_persist_date = today
             logger.info(f"Memory persistence completed for {today} (processed {window_size} days)")
         else:
             logger.warning(f"Memory persistence returned non-success: {response}")
@@ -107,26 +101,34 @@ async def try_persist_memory() -> bool:
         return False
 
 
+def _count_accumulated_days(lastupdate: str) -> int:
+    """Count how many distinct conversation days have accumulated since lastupdate."""
+    if not lastupdate:
+        return len(global_var.recent_conver)
+    return sum(1 for d in global_var.recent_conver if d >= lastupdate)
+
+
 async def memory_persistence_loop():
-    """Background loop that periodically checks whether memory persistence is needed.
+    """Background loop for 24/7 server deployments.
 
-    Checks every 30 minutes. When current hour is >= 5 (in the configured timezone),
-    attempts to persist. Uses _last_persist_date to avoid running multiple times per day.
-
-    This ensures 24/7 server deployments don't need restarts to trigger memory persistence.
+    Checks every 30 minutes. At or after 5 AM, counts how many distinct
+    conversation days have accumulated since the last persistence.
+    Only calls try_persist_memory() when the count reaches MEM_RETENTION_TIME.
     """
-    global _last_persist_date
-
     logger.info("Memory persistence background loop started")
     while True:
         try:
-            await asyncio.sleep(1800)  # Check every 30 minutes
+            await asyncio.sleep(1800)
             now = datetime.now(_get_tz())
-            today = str(now.date())
+            if now.hour < 5:
+                continue
 
-            # Only attempt at/after 5 AM, and only once per day
-            if now.hour >= 5 and _last_persist_date != today:
-                logger.info("Scheduled memory persistence check triggered")
+            retention = int(os.getenv("MEM_RETENTION_TIME", 3))
+            lastupdate = await _read_lastupdate()
+            accumulated = _count_accumulated_days(lastupdate)
+
+            if accumulated >= retention:
+                logger.info(f"Accumulated {accumulated} conversation days since {lastupdate}, triggering persistence check")
                 await try_persist_memory()
         except asyncio.CancelledError:
             logger.info("Memory persistence loop cancelled")
@@ -163,10 +165,7 @@ async def init():
 
     global_var.conver_history_plus = await load_short_time_mem()
 
-    # Run persistence check at startup (handles daily-restart users)
     await try_persist_memory()
-
-    # Start background loop (handles 24/7 server users)
     start_memory_persistence_loop()
 
 
