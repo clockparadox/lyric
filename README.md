@@ -78,7 +78,8 @@ mcp_client/config.json
   ├── home-assistant → uv run mcp_server/HA/main.py
   ├── query         → uv run mcp_server/query/main.py     (Neo4j memory query)
   ├── opencode      → python3 mcp_server/opencode/main.py (shell/cmd executor)
-  └── web-search    → npx -y mcp-search-server
+  ├── web-search    → npx -y mcp-search-server
+  └── skills        → uv run mcp_server/skills/main.py    (specialized skill loader)
 ```
 
 Tools are **namespace-prefixed** on registration (`client.py:209-218`) to avoid collisions when multiple servers export identically named tools.
@@ -114,9 +115,17 @@ lyric/
 │       ├── HA/main.py           # Home Assistant device control
 │       ├── query/main.py        # Neo4j knowledge graph query tool
 │       ├── opencode/main.py     # Shell command executor (opencode run)
+│       ├── skills/main.py       # Skill loader (list/load specialized instructions)
 │       └── terminal/terminal_server.py  # Sandboxed terminal executor
+├── skills/                      # Skill files (specialized agent instructions)
+│   ├── code-reviewer.md         # Code review guidelines
+│   ├── debugging.md             # Systematic debugging approach
+│   ├── brainstorming.md         # Structured brainstorming
+│   └── shell-expert.md          # Shell command expertise
 ├── tests/
-│   └── test_telebot.py          # Unit tests for markdown conversion, image encoding
+│   ├── test_telebot.py          # Telegram bot unit tests
+│   ├── test_skills.py           # Skills MCP server tests
+│   └── test_memory_persistence.py # Memory persistence logic tests
 ├── pyproject.toml               # Python project configuration (uv/pip)
 ├── run.sh                       # Convenience launcher script
 └── .gitignore
@@ -229,6 +238,10 @@ Conversation history is stored as JSON files under `memory/<username>/memory_plu
 
 Periodically, short-term conversations are extracted into a Neo4j knowledge graph via `memorize.py`. The extraction uses a dedicated **MEM model** that identifies entities, traits, events, and emotions from conversations.
 
+**Persistence trigger**: Runs when the number of distinct conversation days accumulated since the last persistence reaches `MEM_RETENTION_TIME` (default 3). A background loop checks every 30 minutes at or after 5 AM (configurable timezone). This works for both:
+- **Daily restart users**: on-startup check catches accumulated days
+- **24/7 server deployments**: background loop detects when enough days accumulate without restarts
+
 Memory retrieval uses **two strategies** (`searchmem.py`):
 
 1. **Vector similarity** — cosine similarity against a text chunk index
@@ -247,6 +260,7 @@ The query MCP server (`mcp_server/query/main.py`) exposes memory search as a too
 | `query` | `query_graph` | Neo4j knowledge graph search |
 | `opencode` | `opencode_run` | Shell command and file operation execution |
 | `web-search` | `web_search` | Internet search |
+| `skills` | `list_skills`, `load_skill` | List and load specialized agent skill instructions |
 
 ### Adding a New MCP Server
 
@@ -257,6 +271,28 @@ The query MCP server (`mcp_server/query/main.py`) exposes memory search as a too
 5. Restart the API server
 
 The framework auto-discovers tools and registers them with namespace prefixes. The decider model learns tool capabilities from the system prompt.
+
+## Skills System
+
+The skills system allows the agent to load specialized instructions for different task domains:
+
+- **`list_skills`** — lists all available skills with names and descriptions
+- **`load_skill`** — loads a specific skill's full instruction content into the conversation context
+
+### Available Skills
+
+| Skill | Description |
+|-------|-------------|
+| `code-reviewer` | Code review for bugs, style, performance, and security |
+| `debugging` | Systematic debugging approach |
+| `brainstorming` | Structured feature design and creative problem-solving |
+| `shell-expert` | Shell commands and system administration best practices |
+
+### Adding a New Skill
+
+1. Create a `.md` file in `src/back/skills/` with frontmatter-style `description:` and the instruction body
+2. The skill is automatically discovered by `list_skills`
+3. Custom skills directory can be set via `SKILLS_DIR` environment variable
 
 ## Testing
 

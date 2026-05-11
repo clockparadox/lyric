@@ -78,7 +78,8 @@ mcp_client/config.json
   ├── home-assistant → uv run mcp_server/HA/main.py
   ├── query         → uv run mcp_server/query/main.py     (Neo4j 记忆查询)
   ├── opencode      → python3 mcp_server/opencode/main.py (shell/命令执行)
-  └── web-search    → npx -y mcp-search-server
+  ├── web-search    → npx -y mcp-search-server
+  └── skills        → uv run mcp_server/skills/main.py    (专业化技能加载)
 ```
 
 工具注册时自动添加**命名空间前缀**（`client.py:209-218`），防止不同服务器导出同名工具时发生冲突。
@@ -114,9 +115,17 @@ lyric/
 │       ├── HA/main.py           # Home Assistant 设备控制
 │       ├── query/main.py        # Neo4j 知识图谱查询工具
 │       ├── opencode/main.py     # Shell 命令执行器（opencode run）
+│       ├── skills/main.py       # 技能加载器（列出/加载专业化指令）
 │       └── terminal/terminal_server.py  # 沙箱终端执行器
+├── skills/                      # 技能文件（专业化 Agent 指令）
+│   ├── code-reviewer.md         # 代码审查指南
+│   ├── debugging.md             # 系统化调试方法
+│   ├── brainstorming.md         # 结构化头脑风暴
+│   └── shell-expert.md          # Shell 命令专业知识
 ├── tests/
-│   └── test_telebot.py          # 单元测试：markdown 转换、图片编码
+│   ├── test_telebot.py          # Telegram 机器人单元测试
+│   ├── test_skills.py           # Skills MCP 服务器测试
+│   └── test_memory_persistence.py # 记忆持久化逻辑测试
 ├── pyproject.toml               # Python 项目配置（uv/pip）
 ├── run.sh                       # 一键启动脚本
 └── .gitignore
@@ -229,6 +238,10 @@ python src/back/telebot.py
 
 定期将短期对话通过 `memorize.py` 提取至 Neo4j 知识图谱。提取过程使用专用的 **MEM 模型**，从对话中识别实体、特征、事件和情绪。
 
+**持久化触发**: 自上次持久化以来累积的对话天数达到 `MEM_RETENTION_TIME`（默认 3 天）时触发。后台循环每 30 分钟在 5 AM（可配置时区）之后检查一次。兼容两种场景：
+- **每日关机用户**: 启动时检查可捕获累积天数
+- **24/7 服务器部署**: 后台循环无需重启即可检测足够天数
+
 记忆检索使用**两种策略**（`searchmem.py`）：
 
 1. **向量相似度** — 基于文本块索引的余弦相似度匹配
@@ -247,6 +260,7 @@ python src/back/telebot.py
 | `query` | `query_graph` | Neo4j 知识图谱搜索 |
 | `opencode` | `opencode_run` | Shell 命令和文件操作执行 |
 | `web-search` | `web_search` | 互联网搜索 |
+| `skills` | `list_skills`、`load_skill` | 列出和加载专业化 Agent 技能指令 |
 
 ### 添加新的 MCP 服务器
 
@@ -257,6 +271,28 @@ python src/back/telebot.py
 5. 重启 API 服务器
 
 框架会自动发现工具并以命名空间前缀注册。决策模型通过系统提示词学习工具能力。
+
+## 技能系统
+
+技能系统允许 Agent 为不同任务领域加载专业化指令：
+
+- **`list_skills`** — 列出所有可用技能及其名称和描述
+- **`load_skill`** — 将特定技能的完整指令内容加载到对话上下文中
+
+### 可用技能
+
+| 技能 | 描述 |
+|------|------|
+| `code-reviewer` | 代码审查：检查 bug、风格、性能和安全问题 |
+| `debugging` | 系统化调试方法 |
+| `brainstorming` | 结构化功能设计和创意问题解决 |
+| `shell-expert` | Shell 命令与系统管理最佳实践 |
+
+### 添加新技能
+
+1. 在 `src/back/skills/` 中创建 `.md` 文件，包含前置元数据 `description:` 和指令正文
+2. 技能会被 `list_skills` 自动发现
+3. 可通过 `SKILLS_DIR` 环境变量设置自定义技能目录
 
 ## 测试
 
