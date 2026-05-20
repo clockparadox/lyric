@@ -25,7 +25,6 @@ logging.basicConfig(
 )
 
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
-# Default to direct Telegram API; for GFW users set to e.g. https://your-proxy.example.com
 TELEGRAM_BASE_URL = os.getenv("TELEGRAM_BASE_URL", "https://api.telegram.org")
 TELEGRAM_SSL_VERIFY = os.getenv("TELEGRAM_SSL_VERIFY", "true").lower() != "false"
 VOICE = os.getenv("VOICE", "0")

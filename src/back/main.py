@@ -122,5 +122,5 @@ async def help():
 
 
 if __name__ == "__main__":
-    logger.info("Starting uvicorn server on 0.0.0.0:%s", os.getenv("MAIN_PORT"))
-    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("MAIN_PORT")))
+    logger.info("Starting uvicorn server on 0.0.0.0:%s", os.getenv("MAIN_PORT", "8000"))
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("MAIN_PORT", "8000")))

@@ -5,26 +5,200 @@ AI-powered Telegram chatbot with knowledge graph memory and extensible MCP tool 
 ## Architecture Overview
 
 ```
- Telegram User
-      │
-      ▼  long-polling (getUpdates)
-┌─────────────┐    HTTP POST     ┌───────────────┐
-│  telebot.py  │ ───────────────►│  main.py:8000  │
-│  (bot loop)  │                 │  (FastAPI)     │
-└─────────────┘                 └───────┬───────┘
-                                        │ /chat
-                                        ▼
-                              ┌─────────────────────┐
-                              │  MCPClientAPI        │
-                              │  (tool dispatch)     │
-                              └─────────┬───────────┘
-                                        │
-                          ┌─────────────┼─────────────┐
-                          ▼             ▼             ▼
-                    ┌──────────┐ ┌──────────┐ ┌──────────┐
-                    │ DECIDER  │ │  Neo4j   │ │   MCP    │
-                    │  Model   │ │  Graph   │ │ Servers  │
-                    └──────────┘ └──────────┘ └──────────┘
+                          ┌──────────────────────────┐
+                          │     External Services     │
+                          │  ┌────────┐ ┌──────────┐ │
+                          │  │ Neo4j  │ │  Ollama  │ │
+                          │  │(Graph) │ │(Embedding)│ │
+                          │  └────────┘ └──────────┘ │
+                          │  ┌────────────────────┐  │
+                          │  │ AI Model Server(s) │  │
+                          │  │ (OpenAI-compatible)│  │
+                          │  └────────────────────┘  │
+                          │  ┌──────────┐            │
+                          │  │Home Asst.│ (optional) │
+                          │  └──────────┘            │
+                          └──────────────────────────┘
+                                     ▲
+                                     │ HTTP/bolt
+                                     │
+ Telegram User ──► Telegram API ──► Your Server
+       │              (or proxy)      │
+       │                              ▼
+       │    long-polling      ┌───────────────┐    HTTP POST    ┌──────────────┐
+       └─────────────────────►│  telebot.py   │ ───────────────►│ main.py:8000 │
+                              │  (bot loop)   │                 │  (FastAPI)   │
+                              └───────────────┘                └──────┬───────┘
+                                                                     │ /chat
+                                                                     ▼
+                                                          ┌─────────────────────┐
+                                                          │  MCPClientAPI        │
+                                                          │  (tool dispatch)     │
+                                                          └─────────┬───────────┘
+                                                                    │
+                                              ┌─────────────────────┼─────────────────────┐
+                                              ▼                     ▼                     ▼
+                                    ┌──────────────┐      ┌──────────────┐      ┌──────────────┐
+                                    │ DECIDER      │      │  Neo4j       │      │  MCP Servers │
+                                    │ Model        │      │  GraphRAG    │      │  (subprocess)│
+                                    └──────────────┘      └──────────────┘      └──────────────┘
+```
+
+## Server Requirements
+
+### Services You Need to Deploy
+
+| Service | Role | Connection | Required |
+|---------|------|-----------|----------|
+| **AI Model API** | Chat, memory extraction, memory search | HTTP (OpenAI-compatible `/v1/chat/completions`) | Yes — 3 models: DECIDER, MEM, SEARCH |
+| **Neo4j 5.x** | Knowledge graph storage + vector index | Bolt (`neo4j://` or `bolt://`) | Yes — requires APOC plugin |
+| **Ollama** | Text embedding for vector search | HTTP (default `http://localhost:11434`) | Yes — embedding model only |
+| **Home Assistant** | Smart home device control | HTTP REST API | Optional — requires long-lived token |
+| **Telegram API Proxy** | GFW bypass for Telegram API | HTTP reverse proxy | Optional — see proxy setup below |
+| **OpenCode CLI** | Shell command execution via AI | Local CLI (`opencode run`) | Yes — installed on the bot server |
+| **Amap (高德) API** | Weather queries | HTTP REST API | Optional — for weather tool |
+| **Node.js + npm** | Web search MCP server | Local npx | Optional — for web search tool |
+
+### Detailed Server Setup
+
+#### 1. AI Model Server (OpenAI-compatible API)
+
+Must serve three distinct model roles via a single endpoint. Each role can use the same or different models:
+- **DECIDER**: Main conversational model with tool-calling support. Receives system prompt, user messages, and tool definitions.
+- **MEM**: Memory extraction model. Receives raw conversation text, outputs knowledge graph entities and relationships (JSON mode required).
+- **SEARCH**: Memory search model. Generates Cypher queries and re-ranks retrieval results.
+
+Configuration:
+```env
+# Base URL (can be the same for all three)
+DECIDER_BASE_URL=http://your-model-server:8080/v1
+MEM_BASE_URL=http://your-model-server:8080/v1
+SEARCH_BASE_URL=http://your-model-server:8080/v1
+
+# API keys
+DECIDER_API_KEY=sk-xxx
+MEM_API_KEY=sk-xxx
+SEARCH_API_KEY=sk-xxx
+
+# Model names
+DECIDER_MODEL_NAME=qwen3-235b-a22b
+MEM_MODEL_NAME=qwen3-235b-a22b
+SEARCH_MODEL_NAME=qwen3-235b-a22b
+```
+
+The DECIDER model **must support**:
+- Tool calling (`tools` parameter in chat completions)
+- Chat template kwarg `enable_thinking: false`
+
+The MEM model **must support**:
+- JSON response format (`response_format: {type: "json_object"}`)
+- Large context windows (20K+ tokens recommended)
+
+#### 2. Neo4j Database
+
+**Installation:**
+1. Install Neo4j 5.x (Community or Enterprise)
+2. Install the **APOC** plugin:
+   ```bash
+   # Download APOC jar matching your Neo4j version
+   wget https://github.com/neo4j/apoc/releases/download/5.14.0/apoc-5.14.0-all.jar
+   cp apoc-5.14.0-all.jar /path/to/neo4j/plugins/
+   ```
+3. Restart Neo4j
+
+**After Neo4j is running, create the vector index:**
+```cypher
+CREATE VECTOR INDEX chunks IF NOT EXISTS
+FOR (n:Chunk) ON (n.embedding)
+OPTIONS {indexConfig: {
+  `vector.dimensions`: 4096,
+  `vector.similarity_function`: 'cosine'
+}}
+```
+
+**Verify embedding dimensions** (run after Ollama is set up):
+```bash
+python src/back/embedding_dimensions.py
+```
+
+Configuration:
+```env
+NEO4J_URI=neo4j://your-neo4j-host:7687
+NEO4J_USERNAME=neo4j
+NEO4J_PASSWORD=your-password
+```
+
+#### 3. Ollama (Embedding Server)
+
+```bash
+ollama pull Qwen3-Embedding:0.6B   # or your preferred embedding model
+```
+
+Ollama must be accessible from the bot server. Default connection is `http://localhost:11434` (configured via `OLLAMA_HOST` env var if remote).
+
+Configuration:
+```env
+EMBEDDER=Qwen3-Embedding:0.6B
+```
+
+#### 4. Home Assistant (Optional)
+
+1. Generate a long-lived access token in Home Assistant: Profile → Security → Long-Lived Access Tokens
+2. Note your HA instance URL
+
+Configuration:
+```env
+HA_URL=http://your-ha-instance:8123
+HA_TOKEN=eyJhbGciOi...  # Long-lived access token
+```
+
+#### 5. Telegram API Proxy (For GFW Users)
+
+If your bot server is behind the GFW, Telegram's API (`api.telegram.org`) may be unreachable. Deploy an nginx reverse proxy on a server outside the GFW.
+
+**Example nginx configuration** (on your proxy server):
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name your-proxy-domain.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    server_name your-proxy-domain.com;
+
+    listen 443 ssl;
+    ssl_certificate     /etc/letsencrypt/live/your-proxy-domain.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/your-proxy-domain.com/privkey.pem;
+
+    location /bot {
+        proxy_pass https://api.telegram.org;
+        proxy_set_header Host api.telegram.org;
+        proxy_ssl_server_name on;
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;
+        client_max_body_size 50M;
+    }
+}
+```
+
+Then configure the bot to use the proxy:
+```env
+TELEGRAM_BASE_URL=https://your-proxy-domain.com
+```
+
+#### 6. OpenCode CLI
+
+Must be installed on the bot server:
+```bash
+npm install -g @anthropic-ai/opencode   # or your installation method
+```
+
+Configuration:
+```env
+OPENCODE_MODEL_NAME=q36   # model name for opencode to use
 ```
 
 ## Forwarding & Routing
@@ -35,42 +209,44 @@ The system has a **three-layer forwarding architecture**:
 
 The Telegram bot (`telebot.py`) long-polls the Telegram API for new messages. Each incoming text or file is forwarded via **HTTP POST** to the FastAPI server at `CHAT_API_URL` (default `http://127.0.0.1:8000/chat`).
 
-- `telebot.py:314` — text messages forwarded via `chat_with_api()`
-- `telebot.py:324-350` — constructs payload `{"messages": [...], "chat_id": "..."}` and POSTs
-- `telebot.py:353-378` — image/vision messages use the same `/chat` endpoint with multi-modal content
-- `telebot.py:159-183` — files (PDF, DOCX, audio) are pre-processed locally (MarkItDown, FunASR) and their text forwarded to `/chat`
+- `telebot.py:371-397` — text messages forwarded via `chat_with_api()`
+- `telebot.py:400-425` — images use `vision_with_api()` with base64-encoded multi-modal content
+- `telebot.py:206-230` — files (PDF, DOCX, audio) are pre-processed locally:
+  - Documents → MarkItDown (text extraction)
+  - Audio → FunASR (speech-to-text via `paraformer-zh`)
+  - Photos → base64 encoded for vision models
 
 ### Layer 2: Chat API → AI Model + Tool Dispatch
 
-The `/chat` endpoint (`api/chat.py`) delegates to `MCPClientAPI.process_chat_completion()` in `mcp_client/client.py:477-670`.
+The `/chat` endpoint (`api/chat.py`) delegates to `MCPClientAPI.process_chat_completion()` in `mcp_client/client.py:474-700`.
 
 **Request flow:**
 
-1. Messages are converted to OpenAI-compatible format, including an auto-generated system prompt listing available tools (`client.py:302-475`)
-2. The **DECIDER model** (via `AsyncOpenAI`) receives the conversation + tool definitions (`client.py:491-501`)
+1. Messages are converted to OpenAI-compatible format, including an auto-generated system prompt listing available tools (`client.py:298-471`)
+2. The **DECIDER model** (via `AsyncOpenAI`) receives the conversation + tool definitions (`client.py:488-498`)
 3. If the model emits `tool_calls`, each tool name is parsed by **namespace prefix**:
 
 ```
 "weather__get_weather_by_city"  →  server="weather"  tool="get_weather_by_city"
 ```
 
-4. The tool is **routed to the matching MCP server** via stdio subprocess call (`client.py:260-282`)
-5. Tool results are fed back into the conversation; the loop continues up to **8 iterations** (`client.py:487`)
-6. Final response is returned to the bot, which sends it to Telegram
+4. The tool is **routed to the matching MCP server** via stdio subprocess call (`client.py:259-281`)
+5. Tool results are fed back into the conversation; the loop continues up to **8 iterations** (`client.py:484`)
+6. Final response is processed: `<emo>`, `<inf>` tags are extracted; content is saved to short-term memory; response is returned to the bot
 
 **Key routing logic:**
 
 | Step | Location | Mechanism |
 |------|----------|-----------|
-| Tool name parsing | `client.py:253-258` | `_parse_prefixed_tool_name()` splits on `__` |
-| Server lookup | `client.py:260-282` | `call_tool()` looks up `self.servers[server_name]` |
-| Tool invocation | `client.py:281` | `server.session.call_tool(tool_name, arguments)` via MCP stdio |
-| Fallback search | `client.py:264-274` | If no prefix, scans all servers for matching tool name |
-| Error propagation | `client.py:550-651` | Tool errors serialized as `role: "tool"` messages in conversation |
+| Tool name parsing | `client.py:252-257` | `_parse_prefixed_tool_name()` splits on `__` |
+| Server lookup | `client.py:259-281` | `call_tool()` looks up `self.servers[server_name]` |
+| Tool invocation | `client.py:280` | `server.session.call_tool(tool_name, arguments)` via MCP stdio |
+| Fallback search | `client.py:263-274` | If no prefix, scans all servers for matching tool name |
+| Error propagation | `client.py:549-648` | Tool errors serialized as `role: "tool"` messages in conversation |
 
 ### Layer 3: MCP Server → Subprocess Execution
 
-Each MCP server runs as a **stdlib subprocess** (`client.py:181-190`), communicating via the [Model Context Protocol](https://modelcontextprotocol.io/) over stdin/stdout:
+Each MCP server runs as a **stdio subprocess** (`client.py:181-190`), communicating via the [Model Context Protocol](https://modelcontextprotocol.io/) over stdin/stdout:
 
 ```
 mcp_client/config.json
@@ -79,10 +255,11 @@ mcp_client/config.json
   ├── query         → uv run mcp_server/query/main.py     (Neo4j memory query)
   ├── opencode      → python3 mcp_server/opencode/main.py (shell/cmd executor)
   ├── web-search    → npx -y mcp-search-server
-  └── skills        → uv run mcp_server/skills/main.py    (specialized skill loader)
+  ├── skills        → uv run mcp_server/skills/main.py    (specialized skill loader)
+  └── terminal      → python3 mcp_server/terminal/terminal_server.py (sandboxed terminal)
 ```
 
-Tools are **namespace-prefixed** on registration (`client.py:209-218`) to avoid collisions when multiple servers export identically named tools.
+Tools are **namespace-prefixed** on registration (`client.py:208-217`) to avoid collisions when multiple servers export identically named tools.
 
 ## Project Structure
 
@@ -91,7 +268,7 @@ lyric/
 ├── src/back/
 │   ├── main.py                  # FastAPI entry point, route definitions, uvicorn server
 │   ├── telebot.py               # Telegram bot: long-polling, file download, message dispatch
-│   ├── init.py                  # App lifecycle: startup init, shutdown cleanup, memory extraction
+│   ├── init.py                  # App lifecycle: startup init, shutdown cleanup, persistence loop
 │   ├── classes.py               # Pydantic models: ChatCompletionRequest, MemRequest, etc.
 │   ├── global_var.py            # Global state singleton (conversation history, MCP client)
 │   ├── extract.py               # XML tag extractor for <emo>, <inf>, <mem> tags
@@ -100,6 +277,7 @@ lyric/
 │   ├── sl.py                    # Short-term memory: load/save JSON conversation files
 │   ├── async_rwa.py             # Async file read/write/append utility
 │   ├── embedding_dimensions.py  # Ollama embedding dimension detection
+│   ├── tmp.py                   # One-off utility: merge Lyric/lyric nodes in Neo4j
 │   ├── .env.example             # Configuration template
 │   ├── api/
 │   │   ├── chat.py              # POST /chat — main chat completion handler
@@ -110,18 +288,18 @@ lyric/
 │   ├── mcp_client/
 │   │   ├── client.py            # MCP client: server connection, tool dispatch, chat loop
 │   │   └── config.json          # MCP server definitions
-│   └── mcp_server/
-│       ├── weather/main.py      # Weather, time, email sending tools
-│       ├── HA/main.py           # Home Assistant device control
-│       ├── query/main.py        # Neo4j knowledge graph query tool
-│       ├── opencode/main.py     # Shell command executor (opencode run)
-│       ├── skills/main.py       # Skill loader (list/load specialized instructions)
-│       └── terminal/terminal_server.py  # Sandboxed terminal executor
-├── skills/                      # Skill files (specialized agent instructions)
-│   ├── code-reviewer.md         # Code review guidelines
-│   ├── debugging.md             # Systematic debugging approach
-│   ├── brainstorming.md         # Structured brainstorming
-│   └── shell-expert.md          # Shell command expertise
+│   ├── mcp_server/
+│   │   ├── weather/main.py      # Weather, time, email sending tools
+│   │   ├── HA/main.py           # Home Assistant device control
+│   │   ├── query/main.py        # Neo4j knowledge graph query tool
+│   │   ├── opencode/main.py     # Shell command executor (opencode run)
+│   │   ├── skills/main.py       # Skill loader (list/load specialized instructions)
+│   │   └── terminal/terminal_server.py  # Sandboxed terminal executor
+│   └── skills/
+│       ├── code-reviewer.md     # Code review guidelines
+│       ├── debugging.md         # Systematic debugging approach
+│       ├── brainstorming.md     # Structured feature design
+│       └── shell-expert.md      # Shell command expertise
 ├── tests/
 │   ├── test_telebot.py          # Telegram bot unit tests
 │   ├── test_skills.py           # Skills MCP server tests
@@ -137,10 +315,8 @@ lyric/
 
 - Python ≥ 3.12
 - [uv](https://docs.astral.sh/uv/) (recommended) or pip
-- Neo4j database (for knowledge graph memory)
-- Ollama or OpenAI-compatible API (for AI models)
-- Telegram Bot Token (from [@BotFather](https://t.me/BotFather))
 - Node.js (for web-search MCP server)
+- The external services listed in [Server Requirements](#server-requirements) above
 
 ### Installation
 
@@ -148,6 +324,7 @@ lyric/
 git clone <repo-url>
 cd lyric
 uv sync
+npm install
 ```
 
 ### Configuration
@@ -166,15 +343,24 @@ Key environment variables:
 | `DECIDER_API_KEY` | API key for the decider model |
 | `DECIDER_MODEL_NAME` | Model name for chat/decision (e.g., `qwen3-235b-a22b`) |
 | `MEM_BASE_URL` / `MEM_MODEL_NAME` | Model for memory extraction |
+| `MEM_API_KEY` | API key for memory model |
 | `SEARCH_BASE_URL` / `SEARCH_MODEL_NAME` | Model for memory search queries |
+| `SEARCH_API_KEY` | API key for search model |
 | `EMBEDDER` | Embedding model name (e.g., `Qwen3-Embedding:0.6B`) |
-| `NEO4J_URI` | Neo4j connection URI (e.g., `bolt://localhost:7687`) |
+| `NEO4J_URI` | Neo4j connection URI (e.g., `neo4j://localhost:7687`) |
 | `NEO4J_USERNAME` / `NEO4J_PASSWORD` | Neo4j credentials |
 | `TELEGRAM_BOT_TOKEN` | Telegram Bot API token |
 | `TELEGRAM_BASE_URL` | Telegram API URL (default: `https://api.telegram.org`; use proxy domain for GFW) |
 | `CHAT_API_URL` | Where the bot sends chat requests (default: `http://127.0.0.1:8000/chat`) |
 | `MAIN_PORT` | FastAPI server port (default: `8000`) |
 | `MEM_RETENTION_TIME` | Days to retain short-term memory files (default: `3`) |
+| `USERNAME` | User's display name in conversation |
+| `ASSISTANT_NAME` | Bot's display name (default: `lyric`) |
+| `amap_api` | Amap (高德) weather API key |
+| `HA_URL` / `HA_TOKEN` | Home Assistant URL and long-lived token |
+| `mail_account` / `mail_api` | QQ email account and SMTP auth code |
+| `OPENCODE_MODEL_NAME` | Model name passed to opencode CLI |
+| `TERMINAL_ALLOWED_DIR` | Filesystem path sandbox for terminal MCP server |
 
 ### MCP Server Configuration
 
@@ -201,20 +387,20 @@ Each server's tools are automatically namespaced as `<server_name>__<tool_name>`
 ./run.sh [username] [mcp_config.json]
 ```
 
-This launches both the FastAPI server and the Telegram bot. The username argument becomes the bot's owner name in conversation.
+This launches both the FastAPI server and the Telegram bot. The username argument becomes the bot's recognized owner in conversation.
 
 ### Manual Start
 
 Start the API server:
 
 ```bash
-python src/back/main.py <username> src/back/mcp_client/config.json
+uv run python src/back/main.py <username> src/back/mcp_client/config.json
 ```
 
 In a separate terminal, start the Telegram bot:
 
 ```bash
-python src/back/telebot.py
+uv run python src/back/telebot.py
 ```
 
 ### API Endpoints
@@ -234,6 +420,8 @@ python src/back/telebot.py
 
 Conversation history is stored as JSON files under `memory/<username>/memory_plus/<date>.json`. Retained for `MEM_RETENTION_TIME` days (default 3). Managed by `sl.py`.
 
+Each message is stored as `{"role": "...", "content": "..."}` — the same format used for OpenAI API calls, enabling direct concatenation into chat context.
+
 ### Long-Term Memory (Knowledge Graph)
 
 Periodically, short-term conversations are extracted into a Neo4j knowledge graph via `memorize.py`. The extraction uses a dedicated **MEM model** that identifies entities, traits, events, and emotions from conversations.
@@ -242,10 +430,18 @@ Periodically, short-term conversations are extracted into a Neo4j knowledge grap
 - **Daily restart users**: on-startup check catches accumulated days
 - **24/7 server deployments**: background loop detects when enough days accumulate without restarts
 
+**Knowledge graph schema** (when using schema mode, via `SimpleKGPipeline`):
+
+Entities: `Person`, `CoreTrait`, `BehaviorPattern`, `Drive`, `TensionPoint`, `CopingMechanism`, `ValueAnchor`, `StateMarker`, `VisionProjection`, `Event`, `Preference`, `MyEmotion`, `Year`, `Month_Year`, `Day-Month-Year`
+
+Relationships: `HAS_TRAIT`, `EXHIBITS`, `DRIVEN_BY`, `HAS_TENSION`, `USES`, `HOLDS`, `IN_STATE`, `ENVISIONS`, `EXPERIENCES`, `LIKES`, `DISLIKES`, `WHEN`, `FRIEND_OF`, `RELATED_TO`, `HAPPENS_ON`, `BELONGS_TO`, `IS`
+
+The `create_from_str` method (used by the persistence loop) uses `schema="FREE"` mode which allows the LLM to auto-detect entities. After extraction, APOC `mergeNodes` is called to deduplicate `Lyric`/`lyric` Person nodes.
+
 Memory retrieval uses **two strategies** (`searchmem.py`):
 
-1. **Vector similarity** — cosine similarity against a text chunk index
-2. **GraphRAG** — LLM-generated cypher queries with AI re-ranking (strict mode)
+1. **Vector similarity** — `Searchmem` (`searchmem.py:11-66`): cosine similarity via `VectorCypherRetriever` against a `Chunk` text embedding index
+2. **GraphRAG** — `Searchmemstrict` (`searchmem.py:67-134`): `VectorCypherRetriever` + LLM re-ranking via `GraphRAG` pipeline; the LLM synthesizes a natural language answer from retrieved subgraph
 
 The query MCP server (`mcp_server/query/main.py`) exposes memory search as a tool callable by the decider model.
 
@@ -255,17 +451,18 @@ The query MCP server (`mcp_server/query/main.py`) exposes memory search as a too
 
 | Server | Tools | Purpose |
 |--------|-------|---------|
-| `weather` | `get_weather_by_city`, `get_current_time`, `send_email` | Weather lookup, time queries, email sending |
-| `home-assistant` | Device control tools | Smart home automation (lights, switches, etc.) |
-| `query` | `query_graph` | Neo4j knowledge graph search |
-| `opencode` | `opencode_run` | Shell command and file operation execution |
+| `weather` | `get_weather_by_city`, `get_current_time`, `send_qq_email` | Weather lookup, time queries, email sending |
+| `home-assistant` | `ha_get_device_states`, `ha_control_device` | Smart home automation (lights, switches, climate, etc.) |
+| `query` | `query_graph` | Neo4j knowledge graph search via natural language |
+| `opencode` | `opencode_run` | Shell command and file operation execution via opencode CLI |
+| `terminal` | `execute_command` | Sandboxed terminal with safety filters and background execution |
 | `web-search` | `web_search` | Internet search |
 | `skills` | `list_skills`, `load_skill` | List and load specialized agent skill instructions |
 
 ### Adding a New MCP Server
 
 1. Create a new directory under `src/back/mcp_server/`
-2. Implement an MCP server using the `mcp` Python library
+2. Implement an MCP server using the `mcp` Python library (stdio transport)
 3. Add the server definition to `src/back/mcp_client/config.json`
 4. Set any required environment variables in `.env`
 5. Restart the API server
@@ -294,6 +491,36 @@ The skills system allows the agent to load specialized instructions for differen
 2. The skill is automatically discovered by `list_skills`
 3. Custom skills directory can be set via `SKILLS_DIR` environment variable
 
+## Data Flow: Complete Request Lifecycle
+
+```
+1. User sends message in Telegram
+2. telebot.py receives via long-polling (getUpdates)
+3. telebot.py POSTs to main.py:8000/chat
+4. chat.py appends user message to conversation history
+5. chat.py calls MCPClientAPI.process_chat_completion()
+6. MCP client sends conversation + tool defs to DECIDER model
+7. If model returns tool_calls:
+   a. Parse tool name prefix → route to correct MCP server
+   b. Call tool via stdio subprocess
+   c. Append tool result to conversation
+   d. Loop back to step 6 (max 8 iterations)
+8. Model returns final text response
+9. chat.py extracts <emo> and <inf> XML tags from response
+10. chat.py saves conversation to today's short-term memory file
+11. chat.py returns cleaned response to telebot.py
+12. telebot.py sends response to Telegram user
+13. Background loop: every 30 min, if enough days accumulated, persist to Neo4j
+```
+
+## GFW Considerations
+
+When running the bot from mainland China:
+
+1. **Telegram API is blocked** — use `TELEGRAM_BASE_URL` to point to a proxy server (see Server Requirements §5)
+2. **Long-polling timeout** — `POLLING_TIMEOUT` (default 30s) prevents long TCP connections from being detected
+3. **SSL verification** — `TELEGRAM_SSL_VERIFY` can be disabled for proxy servers with self-signed certs (not recommended for production)
+
 ## Testing
 
 ```bash
@@ -302,4 +529,4 @@ uv run pytest tests/
 
 ## License
 
-[Specify your license here]
+MIT

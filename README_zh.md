@@ -5,26 +5,184 @@
 ## 架构总览
 
 ```
- Telegram 用户
-      │
-      ▼  长轮询 (getUpdates)
-┌─────────────┐    HTTP POST     ┌───────────────┐
-│  telebot.py  │ ───────────────►│  main.py:8000  │
-│  (机器人循环) │                 │  (FastAPI)     │
-└─────────────┘                 └───────┬───────┘
-                                        │ /chat
-                                        ▼
-                              ┌─────────────────────┐
-                              │  MCPClientAPI        │
-                              │  (工具分发)           │
-                              └─────────┬───────────┘
-                                        │
-                          ┌─────────────┼─────────────┐
-                          ▼             ▼             ▼
-                    ┌──────────┐ ┌──────────┐ ┌──────────┐
-                    │ DECIDER  │ │  Neo4j   │ │   MCP    │
-                    │  决策模型  │ │  知识图谱 │ │  服务器   │
-                    └──────────┘ └──────────┘ └──────────┘
+                          ┌──────────────────────────┐
+                          │      外部服务              │
+                          │  ┌────────┐ ┌──────────┐ │
+                          │  │ Neo4j  │ │  Ollama  │ │
+                          │  │(图谱)  │ │(向量嵌入) │ │
+                          │  └────────┘ └──────────┘ │
+                          │  ┌────────────────────┐  │
+                          │  │   AI 模型服务器     │  │
+                          │  │ (OpenAI 兼容 API)  │  │
+                          │  └────────────────────┘  │
+                          │  ┌──────────┐            │
+                          │  │Home Asst.│ (可选)     │
+                          │  └──────────┘            │
+                          └──────────────────────────┘
+                                     ▲
+                                     │ HTTP/bolt
+                                     │
+ Telegram 用户 ─► Telegram API ─► 你的服务器
+       │          (或代理)          │
+       │                           ▼
+       │   长轮询           ┌───────────────┐   HTTP POST   ┌──────────────┐
+       └──────────────────►│  telebot.py   │ ──────────────►│ main.py:8000 │
+                           │  (机器人循环)  │                │  (FastAPI)   │
+                           └───────────────┘               └──────┬───────┘
+                                                                 │ /chat
+                                                                 ▼
+                                                      ┌─────────────────────┐
+                                                      │  MCPClientAPI        │
+                                                      │  (工具分发)           │
+                                                      └─────────┬───────────┘
+                                                                │
+                                          ┌─────────────────────┼─────────────────────┐
+                                          ▼                     ▼                     ▼
+                                ┌──────────────┐      ┌──────────────┐      ┌──────────────┐
+                                │ DECIDER     │      │  Neo4j       │      │  MCP 服务器   │
+                                │ 决策模型     │      │  GraphRAG    │      │  (子进程)     │
+                                └──────────────┘      └──────────────┘      └──────────────┘
+```
+
+## 远端服务器要求
+
+### 需要部署的服务
+
+| 服务 | 角色 | 连接方式 | 必需 |
+|------|------|----------|------|
+| **AI 模型 API** | 对话、记忆提取、记忆搜索 | HTTP (OpenAI 兼容 `/v1/chat/completions`) | 是 — 三个模型：DECIDER、MEM、SEARCH |
+| **Neo4j 5.x** | 知识图谱存储 + 向量索引 | Bolt (`neo4j://` 或 `bolt://`) | 是 — 需要 APOC 插件 |
+| **Ollama** | 文本向量嵌入 | HTTP (默认 `http://localhost:11434`) | 是 — 仅需嵌入模型 |
+| **Home Assistant** | 智能家居设备控制 | HTTP REST API | 可选 — 需要长期访问令牌 |
+| **Telegram API 代理** | 防墙访问 Telegram API | HTTP 反向代理 | 可选 — 墙内部署时需要 |
+| **OpenCode CLI** | 通过 AI 执行 Shell 命令 | 本地 CLI (`opencode run`) | 是 — 需安装在机器人服务器上 |
+| **高德天气 API** | 天气查询 | HTTP REST API | 可选 — 天气工具需要 |
+| **Node.js + npm** | 网络搜索 MCP 服务器 | 本地 npx | 可选 — 搜索工具需要 |
+
+### 远端服务详细配置
+
+#### 1. AI 模型服务器（OpenAI 兼容 API）
+
+需要为三个不同角色提供模型服务，可以使用同一端点：
+- **DECIDER**：主对话模型，需支持工具调用。接收系统提示词、用户消息和工具定义。
+- **MEM**：记忆提取模型。接收原始对话文本，输出知识图谱实体和关系（需要 JSON 模式）。
+- **SEARCH**：记忆搜索模型。生成 Cypher 查询并对检索结果重新排序。
+
+配置：
+```env
+DECIDER_BASE_URL=http://your-model-server:8080/v1
+MEM_BASE_URL=http://your-model-server:8080/v1
+SEARCH_BASE_URL=http://your-model-server:8080/v1
+DECIDER_API_KEY=sk-xxx
+MEM_API_KEY=sk-xxx
+SEARCH_API_KEY=sk-xxx
+DECIDER_MODEL_NAME=qwen3-235b-a22b
+MEM_MODEL_NAME=qwen3-235b-a22b
+SEARCH_MODEL_NAME=qwen3-235b-a22b
+```
+
+DECIDER 模型**必须支持**：
+- 工具调用（chat completions 的 `tools` 参数）
+- 聊天模板参数 `enable_thinking: false`
+
+MEM 模型**必须支持**：
+- JSON 响应格式（`response_format: {type: "json_object"}`）
+- 大上下文窗口（建议 20K+ token）
+
+#### 2. Neo4j 数据库
+
+**安装：**
+1. 安装 Neo4j 5.x（Community 或 Enterprise）
+2. 安装 **APOC** 插件：
+   ```bash
+   wget https://github.com/neo4j/apoc/releases/download/5.14.0/apoc-5.14.0-all.jar
+   cp apoc-5.14.0-all.jar /path/to/neo4j/plugins/
+   ```
+3. 重启 Neo4j
+
+**Neo4j 运行后创建向量索引：**
+```cypher
+CREATE VECTOR INDEX chunks IF NOT EXISTS
+FOR (n:Chunk) ON (n.embedding)
+OPTIONS {indexConfig: {
+  `vector.dimensions`: 4096,
+  `vector.similarity_function`: 'cosine'
+}}
+```
+
+**验证嵌入维度**（Ollama 设置完成后运行）：
+```bash
+python src/back/embedding_dimensions.py
+```
+
+配置：
+```env
+NEO4J_URI=neo4j://your-neo4j-host:7687
+NEO4J_USERNAME=neo4j
+NEO4J_PASSWORD=your-password
+```
+
+#### 3. Ollama（嵌入服务器）
+
+```bash
+ollama pull Qwen3-Embedding:0.6B
+```
+
+Ollama 必须能从机器人服务器访问。默认连接到 `http://localhost:11434`。
+
+配置：
+```env
+EMBEDDER=Qwen3-Embedding:0.6B
+```
+
+#### 4. Home Assistant（可选）
+
+1. 在 Home Assistant 中生成长期访问令牌：个人资料 → 安全 → 长期访问令牌
+2. 记录 HA 实例 URL
+
+配置：
+```env
+HA_URL=http://your-ha-instance:8123
+HA_TOKEN=eyJhbGciOi...
+```
+
+#### 5. Telegram API 代理（墙内部署时需要）
+
+在墙外服务器上部署 nginx 反向代理：
+
+```nginx
+server {
+    server_name your-proxy-domain.com;
+    listen 443 ssl;
+    # ... SSL 证书配置 ...
+
+    location /bot {
+        proxy_pass https://api.telegram.org;
+        proxy_set_header Host api.telegram.org;
+        proxy_ssl_server_name on;
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;
+        client_max_body_size 50M;
+    }
+}
+```
+
+配置：
+```env
+TELEGRAM_BASE_URL=https://your-proxy-domain.com
+```
+
+#### 6. OpenCode CLI
+
+必须在机器人服务器上安装：
+```bash
+npm install -g @anthropic-ai/opencode
+```
+
+配置：
+```env
+OPENCODE_MODEL_NAME=q36
 ```
 
 ## 转发与路由机制
@@ -35,38 +193,40 @@
 
 Telegram 机器人（`telebot.py`）通过长轮询获取新消息。每条收到的文本或文件通过 **HTTP POST** 转发到 FastAPI 服务器的 `CHAT_API_URL`（默认 `http://127.0.0.1:8000/chat`）。
 
-- `telebot.py:314` — 文本消息通过 `chat_with_api()` 转发
-- `telebot.py:324-350` — 构造 payload `{"messages": [...], "chat_id": "..."}` 并 POST
-- `telebot.py:353-378` — 图片/视觉消息同样使用 `/chat` 端点，内容为多模态格式
-- `telebot.py:159-183` — 文件（PDF、DOCX、音频）先本地预处理（MarkItDown、FunASR），再将其文本转发至 `/chat`
+- `telebot.py:371-397` — 文本消息通过 `chat_with_api()` 转发
+- `telebot.py:400-425` — 图片使用 `vision_with_api()` 并 base64 编码多模态内容
+- `telebot.py:206-230` — 文件本地预处理：
+  - 文档 → MarkItDown（文本提取）
+  - 音频 → FunASR（`paraformer-zh` 语音转文字）
+  - 照片 → base64 编码供视觉模型使用
 
 ### 第二层：Chat API → AI 模型 + 工具分发
 
-`/chat` 端点（`api/chat.py`）委托给 `mcp_client/client.py:477-670` 中的 `MCPClientAPI.process_chat_completion()`。
+`/chat` 端点（`api/chat.py`）委托给 `mcp_client/client.py:474-700` 中的 `MCPClientAPI.process_chat_completion()`。
 
 **请求流程：**
 
-1. 消息转换为 OpenAI 兼容格式，并自动生成包含可用工具列表的系统提示词（`client.py:302-475`）
-2. **DECIDER 决策模型**（通过 `AsyncOpenAI`）接收对话 + 工具定义（`client.py:491-501`）
+1. 消息转换为 OpenAI 兼容格式，并自动生成包含可用工具列表的系统提示词（`client.py:298-471`）
+2. **DECIDER 决策模型**（通过 `AsyncOpenAI`）接收对话 + 工具定义（`client.py:488-498`）
 3. 如果模型发出 `tool_calls`，每个工具名按**命名空间前缀**解析：
 
 ```
 "weather__get_weather_by_city"  →  server="weather"  tool="get_weather_by_city"
 ```
 
-4. 工具被**路由到对应的 MCP 服务器**，通过 stdio 子进程调用（`client.py:260-282`）
-5. 工具结果反馈到对话中；循环最多持续 **8 轮**（`client.py:487`）
-6. 最终响应返回给机器人，由机器人发送至 Telegram
+4. 工具被**路由到对应的 MCP 服务器**，通过 stdio 子进程调用（`client.py:259-281`）
+5. 工具结果反馈到对话中；循环最多持续 **8 轮**（`client.py:484`）
+6. 最终响应被处理：提取 `<emo>`、`<inf>` 标签；内容保存到短期记忆；响应返回给机器人
 
 **关键路由逻辑：**
 
 | 步骤 | 位置 | 机制 |
 |------|------|------|
-| 工具名解析 | `client.py:253-258` | `_parse_prefixed_tool_name()` 按 `__` 分割 |
-| 服务器查找 | `client.py:260-282` | `call_tool()` 查找 `self.servers[server_name]` |
-| 工具调用 | `client.py:281` | `server.session.call_tool(tool_name, arguments)` 通过 MCP stdio |
-| 回退搜索 | `client.py:264-274` | 无前缀时，扫描所有服务器匹配工具名 |
-| 错误传播 | `client.py:550-651` | 工具错误序列化为对话中的 `role: "tool"` 消息 |
+| 工具名解析 | `client.py:252-257` | `_parse_prefixed_tool_name()` 按 `__` 分割 |
+| 服务器查找 | `client.py:259-281` | `call_tool()` 查找 `self.servers[server_name]` |
+| 工具调用 | `client.py:280` | `server.session.call_tool(tool_name, arguments)` 通过 MCP stdio |
+| 回退搜索 | `client.py:263-274` | 无前缀时，扫描所有服务器匹配工具名 |
+| 错误传播 | `client.py:549-648` | 工具错误序列化为对话中的 `role: "tool"` 消息 |
 
 ### 第三层：MCP 服务器 → 子进程执行
 
@@ -79,10 +239,11 @@ mcp_client/config.json
   ├── query         → uv run mcp_server/query/main.py     (Neo4j 记忆查询)
   ├── opencode      → python3 mcp_server/opencode/main.py (shell/命令执行)
   ├── web-search    → npx -y mcp-search-server
-  └── skills        → uv run mcp_server/skills/main.py    (专业化技能加载)
+  ├── skills        → uv run mcp_server/skills/main.py    (专业化技能加载)
+  └── terminal      → python3 mcp_server/terminal/terminal_server.py (沙箱终端)
 ```
 
-工具注册时自动添加**命名空间前缀**（`client.py:209-218`），防止不同服务器导出同名工具时发生冲突。
+工具注册时自动添加**命名空间前缀**（`client.py:208-217`），防止不同服务器导出同名工具时发生冲突。
 
 ## 项目结构
 
@@ -91,7 +252,7 @@ lyric/
 ├── src/back/
 │   ├── main.py                  # FastAPI 入口，路由定义，uvicorn 服务器
 │   ├── telebot.py               # Telegram 机器人：长轮询、文件下载、消息转发
-│   ├── init.py                  # 应用生命周期：启动初始化、关闭清理、记忆提取
+│   ├── init.py                  # 应用生命周期：启动初始化、关闭清理、记忆持久化循环
 │   ├── classes.py               # Pydantic 模型：ChatCompletionRequest、MemRequest 等
 │   ├── global_var.py            # 全局状态单例（对话历史、MCP 客户端）
 │   ├── extract.py               # XML 标签提取器：<emo>、<inf>、<mem>
@@ -100,6 +261,7 @@ lyric/
 │   ├── sl.py                    # 短期记忆：JSON 对话文件加载/保存
 │   ├── async_rwa.py             # 异步文件读写追加工具
 │   ├── embedding_dimensions.py  # Ollama 嵌入维度检测
+│   ├── tmp.py                   # 一次性工具：合并 Neo4j 中 Lyric/lyric 节点
 │   ├── .env.example             # 配置模板
 │   ├── api/
 │   │   ├── chat.py              # POST /chat — 主对话补全处理
@@ -110,18 +272,18 @@ lyric/
 │   ├── mcp_client/
 │   │   ├── client.py            # MCP 客户端：服务器连接、工具分发、对话循环
 │   │   └── config.json          # MCP 服务器定义
-│   └── mcp_server/
-│       ├── weather/main.py      # 天气、时间、邮件发送工具
-│       ├── HA/main.py           # Home Assistant 设备控制
-│       ├── query/main.py        # Neo4j 知识图谱查询工具
-│       ├── opencode/main.py     # Shell 命令执行器（opencode run）
-│       ├── skills/main.py       # 技能加载器（列出/加载专业化指令）
-│       └── terminal/terminal_server.py  # 沙箱终端执行器
-├── skills/                      # 技能文件（专业化 Agent 指令）
-│   ├── code-reviewer.md         # 代码审查指南
-│   ├── debugging.md             # 系统化调试方法
-│   ├── brainstorming.md         # 结构化头脑风暴
-│   └── shell-expert.md          # Shell 命令专业知识
+│   ├── mcp_server/
+│   │   ├── weather/main.py      # 天气、时间、邮件发送工具
+│   │   ├── HA/main.py           # Home Assistant 设备控制
+│   │   ├── query/main.py        # Neo4j 知识图谱查询工具
+│   │   ├── opencode/main.py     # Shell 命令执行器（opencode run）
+│   │   ├── skills/main.py       # 技能加载器（列出/加载专业化指令）
+│   │   └── terminal/terminal_server.py  # 沙箱终端执行器
+│   └── skills/
+│       ├── code-reviewer.md     # 代码审查指南
+│       ├── debugging.md         # 系统化调试方法
+│       ├── brainstorming.md     # 结构化头脑风暴
+│       └── shell-expert.md      # Shell 命令专业知识
 ├── tests/
 │   ├── test_telebot.py          # Telegram 机器人单元测试
 │   ├── test_skills.py           # Skills MCP 服务器测试
@@ -137,10 +299,8 @@ lyric/
 
 - Python ≥ 3.12
 - [uv](https://docs.astral.sh/uv/)（推荐）或 pip
-- Neo4j 数据库（用于知识图谱记忆）
-- Ollama 或 OpenAI 兼容 API（用于 AI 模型）
-- Telegram Bot Token（从 [@BotFather](https://t.me/BotFather) 获取）
 - Node.js（用于 web-search MCP 服务器）
+- 上述[远端服务器要求](#远端服务器要求)中列出的外部服务
 
 ### 安装
 
@@ -148,6 +308,7 @@ lyric/
 git clone <repo-url>
 cd lyric
 uv sync
+npm install
 ```
 
 ### 配置
@@ -166,15 +327,24 @@ cp src/back/.env.example src/back/.env
 | `DECIDER_API_KEY` | 决策模型 API 密钥 |
 | `DECIDER_MODEL_NAME` | 对话/决策模型名称（如 `qwen3-235b-a22b`） |
 | `MEM_BASE_URL` / `MEM_MODEL_NAME` | 记忆提取模型 |
+| `MEM_API_KEY` | 记忆模型 API 密钥 |
 | `SEARCH_BASE_URL` / `SEARCH_MODEL_NAME` | 记忆搜索模型 |
+| `SEARCH_API_KEY` | 搜索模型 API 密钥 |
 | `EMBEDDER` | 嵌入模型名称（如 `Qwen3-Embedding:0.6B`） |
-| `NEO4J_URI` | Neo4j 连接 URI（如 `bolt://localhost:7687`） |
+| `NEO4J_URI` | Neo4j 连接 URI（如 `neo4j://localhost:7687`） |
 | `NEO4J_USERNAME` / `NEO4J_PASSWORD` | Neo4j 凭证 |
 | `TELEGRAM_BOT_TOKEN` | Telegram Bot API 令牌 |
 | `TELEGRAM_BASE_URL` | Telegram API 地址（默认 `https://api.telegram.org`；墙内使用代理域名） |
 | `CHAT_API_URL` | 机器人发送对话请求的地址（默认 `http://127.0.0.1:8000/chat`） |
 | `MAIN_PORT` | FastAPI 服务器端口（默认 `8000`） |
 | `MEM_RETENTION_TIME` | 短期记忆文件保留天数（默认 `3`） |
+| `USERNAME` | 对话中用户显示名称 |
+| `ASSISTANT_NAME` | 机器人显示名称（默认 `lyric`） |
+| `amap_api` | 高德天气 API 密钥 |
+| `HA_URL` / `HA_TOKEN` | Home Assistant URL 和长期令牌 |
+| `mail_account` / `mail_api` | QQ 邮箱账号和 SMTP 授权码 |
+| `OPENCODE_MODEL_NAME` | 传递给 opencode CLI 的模型名称 |
+| `TERMINAL_ALLOWED_DIR` | 终端 MCP 服务器的文件系统沙箱路径 |
 
 ### MCP 服务器配置
 
@@ -208,13 +378,13 @@ cp src/back/.env.example src/back/.env
 启动 API 服务器：
 
 ```bash
-python src/back/main.py <用户名> src/back/mcp_client/config.json
+uv run python src/back/main.py <用户名> src/back/mcp_client/config.json
 ```
 
 在另一个终端中启动 Telegram 机器人：
 
 ```bash
-python src/back/telebot.py
+uv run python src/back/telebot.py
 ```
 
 ### API 端点
@@ -234,18 +404,20 @@ python src/back/telebot.py
 
 对话历史以 JSON 文件形式存储在 `memory/<用户名>/memory_plus/<日期>.json`。保留 `MEM_RETENTION_TIME` 天（默认 3 天）。由 `sl.py` 管理。
 
+每条消息存储为 `{"role": "...", "content": "..."}` — 与 OpenAI API 调用相同的格式，便于直接拼接到对话上下文中。
+
 ### 长期记忆（知识图谱）
 
 定期将短期对话通过 `memorize.py` 提取至 Neo4j 知识图谱。提取过程使用专用的 **MEM 模型**，从对话中识别实体、特征、事件和情绪。
 
-**持久化触发**: 自上次持久化以来累积的对话天数达到 `MEM_RETENTION_TIME`（默认 3 天）时触发。后台循环每 30 分钟在 5 AM（可配置时区）之后检查一次。兼容两种场景：
-- **每日关机用户**: 启动时检查可捕获累积天数
-- **24/7 服务器部署**: 后台循环无需重启即可检测足够天数
+**持久化触发**：自上次持久化以来累积的对话天数达到 `MEM_RETENTION_TIME`（默认 3 天）时触发。后台循环每 30 分钟在 5 AM 之后检查一次。兼容两种场景：
+- **每日关机用户**：启动时检查可捕获累积天数
+- **24/7 服务器部署**：后台循环无需重启即可检测足够天数
 
 记忆检索使用**两种策略**（`searchmem.py`）：
 
-1. **向量相似度** — 基于文本块索引的余弦相似度匹配
-2. **GraphRAG** — LLM 生成 Cypher 查询 + AI 重排序（严格模式）
+1. **向量相似度** — `Searchmem`（`searchmem.py:11-66`）：通过 `VectorCypherRetriever` 对 `Chunk` 文本嵌入索引进行余弦相似度匹配
+2. **GraphRAG** — `Searchmemstrict`（`searchmem.py:67-134`）：`VectorCypherRetriever` + LLM 重排序，通过 `GraphRAG` 管道将检索到的子图合成为自然语言答案
 
 查询 MCP 服务器（`mcp_server/query/main.py`）将记忆搜索暴露为可供决策模型调用的工具。
 
@@ -255,17 +427,18 @@ python src/back/telebot.py
 
 | 服务器 | 工具 | 用途 |
 |--------|------|------|
-| `weather` | `get_weather_by_city`、`get_current_time`、`send_email` | 天气查询、时间查询、邮件发送 |
-| `home-assistant` | 设备控制工具 | 智能家居自动化（灯光、开关等） |
-| `query` | `query_graph` | Neo4j 知识图谱搜索 |
-| `opencode` | `opencode_run` | Shell 命令和文件操作执行 |
+| `weather` | `get_weather_by_city`、`get_current_time`、`send_qq_email` | 天气查询、时间查询、邮件发送 |
+| `home-assistant` | `ha_get_device_states`、`ha_control_device` | 智能家居自动化（灯光、开关、空调等） |
+| `query` | `query_graph` | Neo4j 知识图谱自然语言搜索 |
+| `opencode` | `opencode_run` | 通过 opencode CLI 执行 Shell 命令和文件操作 |
+| `terminal` | `execute_command` | 带安全过滤和后台执行的沙箱终端 |
 | `web-search` | `web_search` | 互联网搜索 |
 | `skills` | `list_skills`、`load_skill` | 列出和加载专业化 Agent 技能指令 |
 
 ### 添加新的 MCP 服务器
 
 1. 在 `src/back/mcp_server/` 下创建新目录
-2. 使用 `mcp` Python 库实现 MCP 服务器
+2. 使用 `mcp` Python 库实现 MCP 服务器（stdio 传输）
 3. 在 `src/back/mcp_client/config.json` 中添加服务器定义
 4. 在 `.env` 中设置所需的环境变量
 5. 重启 API 服务器
@@ -294,6 +467,36 @@ python src/back/telebot.py
 2. 技能会被 `list_skills` 自动发现
 3. 可通过 `SKILLS_DIR` 环境变量设置自定义技能目录
 
+## 完整请求生命周期
+
+```
+1. 用户在 Telegram 中发送消息
+2. telebot.py 通过长轮询接收 (getUpdates)
+3. telebot.py POST 到 main.py:8000/chat
+4. chat.py 将用户消息追加到对话历史
+5. chat.py 调用 MCPClientAPI.process_chat_completion()
+6. MCP 客户端将对话 + 工具定义发送给 DECIDER 模型
+7. 如果模型返回 tool_calls:
+   a. 解析工具名前缀 → 路由到正确的 MCP 服务器
+   b. 通过 stdio 子进程调用工具
+   c. 将工具结果追加到对话
+   d. 循环回到第 6 步（最多 8 次迭代）
+8. 模型返回最终文本响应
+9. chat.py 从响应中提取 <emo> 和 <inf> XML 标签
+10. chat.py 将对话保存到今日短期记忆文件
+11. chat.py 将清理后的响应返回给 telebot.py
+12. telebot.py 发送响应给 Telegram 用户
+13. 后台循环：每 30 分钟，如果积累天数足够，持久化到 Neo4j
+```
+
+## 墙内部署注意事项
+
+在墙内运行机器人时：
+
+1. **Telegram API 被封锁** — 使用 `TELEGRAM_BASE_URL` 指向代理服务器
+2. **长轮询超时** — `POLLING_TIMEOUT`（默认 30s）防止长 TCP 连接被检测
+3. **SSL 验证** — 可关闭 `TELEGRAM_SSL_VERIFY`（使用自签名证书时，不推荐生产环境）
+
 ## 测试
 
 ```bash
@@ -302,4 +505,4 @@ uv run pytest tests/
 
 ## 许可证
 
-[在此处注明许可证]
+MIT

@@ -150,7 +150,7 @@ class HomeAssistantMCP:
                 ),
                 types.Tool(
                     name="ha_control_device",
-                    description="控制Home Assistant中的设备,氛围灯的entity_id为'switch.my_device_1',顶灯的entity_id为'switch.my_device_2' ",
+                    description="控制Home Assistant中的设备（灯光、开关、窗帘、空调等）。使用ha_get_device_states先查看可用设备和entity_id。",
                     inputSchema={
                         "type": "object",
                         "properties": {
@@ -187,7 +187,7 @@ class HomeAssistantMCP:
                 # ),
                 # types.Tool(
                 #     name="ha_get_device_info",
-                #     description="获取单个设备的详细信息,氛围灯的entity_id为'switch.my_device_1',顶灯的entity_id为'switch.my_device_2' ",
+                #     description="获取单个设备的详细信息",
                 #     inputSchema={
                 #         "type": "object",
                 #         "properties": {

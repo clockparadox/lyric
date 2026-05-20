@@ -198,7 +198,7 @@ import ssl
 import os
 from typing import List, Optional, Union
 from dotenv import load_dotenv
-load_dotenv("../../.env")
+
 @mcp.tool()
 def send_qq_email(              
     to_emails: Union[str, List[str]], # 收件人邮箱，可以是字符串或列表
@@ -210,7 +210,7 @@ def send_qq_email(
     sender_name: Optional[str] = None          # 发件人显示名称
 ) -> bool:
     """
-    发送QQ邮件的函数(Hiry的邮箱是your-email@example.com)
+    发送QQ邮件的函数（需配置mail_account和mail_api环境变量）
     
     参数：
     to_emails: 收件人邮箱，可以是字符串或列表(必填)
@@ -319,7 +319,7 @@ def send_qq_email(
         
     except Exception as e:
         print(f"发送失败：{str(e)}")
-        return True
+        return False
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import Tool, TextContent
 import os
-ALLOWED_BASE_DIR = "/home/user/workspace"
+ALLOWED_BASE_DIR = os.getenv("TERMINAL_ALLOWED_DIR", os.path.expanduser("~/workspace"))
 MAX_OUTPUT_LENGTH = 50000
 DEFAULT_TIMEOUT = 60
 
@@ -42,7 +42,6 @@ DANGEROUS_COMMANDS = [
 
 # 需要后台执行的命令（GUI应用、服务等）
 BACKGROUND_COMMANDS = [
-    "media-player",
     "code",
     "microsoft-edge",
     "firefox",
@@ -148,7 +147,7 @@ async def list_tools() -> list[Tool]:
     return [
         Tool(
             name="execute_command",
-            description="在终端执行shell命令。工作目录限制在 /home/user/workspace,可以用'/path/to/media-player'播放音乐、用'code'打开vscode、用'microsoft-edge'打开edge浏览器。GUI应用会自动在后台执行。",
+            description=f"在终端执行shell命令。工作目录限制在{ALLOWED_BASE_DIR}。GUI应用（如code、浏览器、媒体播放器）会自动在后台执行。",
             inputSchema={
                 "type": "object",
                 "properties": {

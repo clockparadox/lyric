@@ -21,8 +21,11 @@ RETURN node
 
     driver.close()
 if __name__ == "__main__":
+    from dotenv import load_dotenv
+    load_dotenv()
+    import os
     merge_lyric_labels(
-        uri="neo4j://localhost:7687",
-        user="neo4j",
+        uri=os.getenv("NEO4J_URI"),
+        user=os.getenv("NEO4J_USERNAME"),
         password=os.getenv("NEO4J_PASSWORD")
     )

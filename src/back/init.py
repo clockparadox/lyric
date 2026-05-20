@@ -78,8 +78,8 @@ async def try_persist_memory() -> bool:
     for i in range(window_size):
         file_path = _get_memory_plus_dir() / (global_var.recent_conver[i] + ".json")
         if file_path.exists():
-            with open(file_path, 'r', encoding='utf-8') as f:
-                data += f.read()
+            async with aiofiles.open(file_path, 'r', encoding='utf-8') as f:
+                data += await f.read()
 
     if not data.strip():
         return False

@@ -19,7 +19,7 @@ async def load_short_time_mem():
             
             return []
 
-        if global_var.recent_conver[0] == str(datetime.now(timezone(timedelta(hours=3))).date()):
+        if global_var.recent_conver and global_var.recent_conver[0] == str(datetime.now(timezone(timedelta(hours=3))).date()):
             with open(Path(conver_path_plus_root+global_var.recent_conver[0]+".json").resolve(), 'r', encoding='utf-8') as f:
                 try:
                     global_var.today_conver_history_plus.extend(json.load(f))
@@ -47,7 +47,7 @@ async def save_conver_history():
     async with aiofiles.open(global_var.today_conver_path_plus, 'w', encoding='utf-8') as f:
         await f.write(json.dumps(global_var.today_conver_history_plus, ensure_ascii=False, indent=4)+"\n")
     if global_var.recent_conver:
-        if str(datetime.now(timezone(timedelta(hours=3))).date()) not in global_var.recent_conver[0]:
+        if str(datetime.now(timezone(timedelta(hours=3))).date()) != global_var.recent_conver[0]:
             global_var.recent_conver=[str(datetime.now(timezone(timedelta(hours=3))).date())]+global_var.recent_conver
     else:
         global_var.recent_conver=[str(datetime.now(timezone(timedelta(hours=3))).date())]
