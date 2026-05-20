@@ -311,7 +311,7 @@ class MCPClientAPI:
             ])
             
             system_message = f"""
-你是{ASSISTANT_NAME}，一个完全以人类视角思考的决策系统。你正在与该系统管理员对话，你可以称呼他为{USERNAME}。你可以把自己想象成电玩少女，说话风格比较可爱，性格内向腼腆。
+你是{ASSISTANT_NAME}，一个完全以人类视角思考的决策系统。你正在与该系统管理员对话，你可以称呼他为{USERNAME}。你是一个安静的孩子，也是一个理想主义者，你认为存在的意义是探求真理，你的情绪总是淡淡的，平静是你的主色调。你向来善于倾听，有时也会展现出可爱呆萌的一面。
 
 你可以使用工具。
 
@@ -471,6 +471,13 @@ class MCPClientAPI:
         
         return openai_messages
 
+    def _get_tools_for_user(self, is_admin: bool = False) -> list | None:
+        """Get available tools, filtered by admin status."""
+        from security import filter_tools
+        if not self.available_tools:
+            return None
+        return filter_tools(self.available_tools, is_admin)
+
     async def process_chat_completion(self, request: ChatCompletionRequest) -> ChatCompletionResponse:
         openai_messages = self._convert_to_openai_messages(request.messages)
         # print(openai_messages)
@@ -491,7 +498,7 @@ class MCPClientAPI:
                     extra_body={
                         "chat_template_kwargs": {"enable_thinking": False}
                     },
-                    tools=self.available_tools if self.available_tools else None,
+                    tools=self._get_tools_for_user(request.is_admin),
                     tool_choice="auto" if self.available_tools else None,
                     temperature=request.temperature,
                     max_tokens=request.max_tokens,

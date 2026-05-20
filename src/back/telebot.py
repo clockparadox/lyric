@@ -368,9 +368,15 @@ def process_updates(updates: list) -> Optional[int]:
 
 
 def chat_with_api(user_message: str, chat_id: str) -> Optional[str]:
+    # Security: sanitize prompt injection before forwarding
+    from security import sanitize_message
+    user_message, threats = sanitize_message(user_message)
+
     payload = {
         "messages": [{"role": "user", "content": f"[{time.asctime()}] {user_message}"}],
         "chat_id": chat_id,
+        "is_admin": True,  # Telegram bot owner is always admin
+        "user_id": str(chat_id),
     }
     try:
         response = chat_session.post(
@@ -400,6 +406,8 @@ def vision_with_api(user_message: list, chat_id: str) -> Optional[str]:
     payload = {
         "messages": [{"role": "user", "content": user_message}],
         "chat_id": chat_id,
+        "is_admin": True,
+        "user_id": str(chat_id),
     }
     try:
         response = chat_session.post(

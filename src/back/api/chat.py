@@ -26,7 +26,9 @@ async def chat_completions_imp(request: ChatCompletionRequest):
             presence_penalty=request.presence_penalty,
             frequency_penalty=request.frequency_penalty,
             user=request.user,
-            chat_id=request.chat_id
+            chat_id=request.chat_id,
+            is_admin=request.is_admin,
+            user_id=request.user_id,
         )
         decider_response = await create_chat_completion(presend)
 

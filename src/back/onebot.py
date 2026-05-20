@@ -69,13 +69,15 @@ chat_session = requests.Session()
 chat_session.headers.update({"Connection": "keep-alive"})
 
 
-def chat_with_api(user_message: str, chat_id: str) -> Optional[str]:
+def chat_with_api(user_message: str, chat_id: str, is_admin: bool = False, user_id: str = "") -> Optional[str]:
     """Forward message to the Lyric chat API and return the response."""
     payload = {
         "messages": [
             {"role": "user", "content": f"[{time.asctime()}] {user_message}"}
         ],
         "chat_id": chat_id,
+        "is_admin": is_admin,
+        "user_id": user_id,
     }
     try:
         resp = chat_session.post(CHAT_API_URL, json=payload, timeout=CHAT_API_TIMEOUT)
@@ -153,7 +155,9 @@ async def _check_rate_limit(chat_key: str) -> bool:
 
 try:
     import websockets
-    from websockets.exceptions import ConnectionClosed
+    from websockets.exceptions import ConnectionClosedOK, ConnectionClosedError
+
+    ConnectionClosed = (ConnectionClosedOK, ConnectionClosedError)
 
     HAS_WEBSOCKETS = True
 except ImportError:
@@ -171,22 +175,23 @@ class OneBotClient:
         self._conn: Optional["websockets.WebSocketClientProtocol"] = None
         self._running = False
         self._echo_counter = 0
+        self._reconnect_delay = 1
+        self._reconnect_count = 0
 
     async def _connect(self) -> bool:
-        """Connect to the OneBot WebSocket server with authentication."""
-        extra_headers = {}
-        if self.access_token:
-            extra_headers["Authorization"] = f"Bearer {self.access_token}"
-
+        """Connect to the OneBot WebSocket server."""
         try:
-            self._conn = await websockets.connect(
-                self.ws_url,
-                extra_headers=extra_headers if extra_headers else None,
-                ping_interval=30,
-                ping_timeout=10,
-                close_timeout=5,
-                max_size=2**20,  # 1MB max message
-            )
+            kwargs = {
+                "ping_interval": 20,
+                "ping_timeout": 10,
+                "close_timeout": 5,
+                "max_size": 2**20,
+            }
+            if self.access_token:
+                kwargs["additional_headers"] = {
+                    "Authorization": f"Bearer {self.access_token}"
+                }
+            self._conn = await websockets.connect(self.ws_url, **kwargs)
             logger.info(f"Connected to OneBot @ {self.ws_url}")
             return True
         except Exception as e:
@@ -195,15 +200,22 @@ class OneBotClient:
 
     async def _reconnect_loop(self):
         """Reconnect with exponential backoff."""
-        delay = 1
         max_delay = 60
-        while self._running:
+        attempt = 0
+
+        while self._running and attempt < 10:
+            if attempt > 0:
+                wait = min(1 * (2 ** (attempt - 1)), max_delay)
+                logger.info(f"Reconnecting in {wait}s (attempt {attempt})...")
+                await asyncio.sleep(wait)
+
             if await self._connect():
-                delay = 1
+                self._reconnect_count = 0
                 return
-            logger.info(f"Reconnecting in {delay}s...")
-            await asyncio.sleep(delay)
-            delay = min(delay * 2, max_delay)
+            attempt += 1
+
+        logger.error("Max reconnect attempts reached. Stopping.")
+        self._running = False
 
     async def _send_api(self, action: str, params: dict) -> Optional[dict]:
         """Send an API call to the OneBot server and wait for response."""
@@ -266,11 +278,23 @@ class OneBotClient:
             if not text:
                 return
 
+            # Security: block dangerous messages
+            from security import block_message, sanitize_message, is_admin as check_admin
+            blocked, reason = block_message(text)
+            if blocked:
+                logger.warning(f"BLOCKED private message from {user_id}: {reason}")
+                await self._reply_c2c(message, user_id, "[该消息因安全原因被拦截]")
+                return
+
+            # Sanitize prompt injection
+            text, threats = sanitize_message(text)
+
             chat_key = f"private_{user_id}"
             if not await _check_rate_limit(chat_key):
                 return
 
-            reply = chat_with_api(text, f"onebot_private_{user_id}")
+            admin = check_admin(str(user_id))
+            reply = chat_with_api(text, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
 
             if reply is None:
                 await self.send_private_msg(user_id, "[请求超时，请稍后重试]")
@@ -315,6 +339,20 @@ class OneBotClient:
             if not text:
                 return
 
+            # === Security: Block dangerous messages at the gate ===
+            from security import block_message, sanitize_message, is_admin as check_admin
+            blocked, reason = block_message(text)
+            if blocked:
+                logger.warning(f"BLOCKED group message from {user_id}: {reason}")
+                await self.send_group_msg(group_id, "[该消息因安全原因被拦截]")
+                return
+
+            # Sanitize prompt injection
+            text, threats = sanitize_message(text)
+
+            # Per-user chat context so each user has separate conversation
+            chat_id = f"onebot_group_{group_id}_{user_id}"
+
             chat_key = f"group_{group_id}"
             if not await _check_rate_limit(chat_key):
                 return
@@ -325,7 +363,9 @@ class OneBotClient:
             else:
                 full_text = text
 
-            reply = chat_with_api(full_text, f"onebot_group_{group_id}")
+            # Pass is_admin flag to the API
+            admin = check_admin(str(user_id))
+            reply = chat_with_api(full_text, chat_id, is_admin=admin)
 
             if reply is None:
                 await self.send_group_msg(group_id, "[请求超时，请稍后重试]")
@@ -367,15 +407,9 @@ class OneBotClient:
         elif post_type == "meta_event":
             meta_type = event.get("meta_event_type")
             if meta_type == "heartbeat":
-                # Respond to heartbeat
-                if self._conn:
-                    try:
-                        await self._conn.send(json.dumps({
-                            "action": ".handle_heartbeat",
-                            "params": {},
-                        }))
-                    except Exception:
-                        pass
+                # NapCat sends heartbeats but doesn't expect a response.
+                # OneBot v11 spec .handle_heartbeat was removed in later versions.
+                pass
             elif meta_type == "lifecycle":
                 sub = event.get("sub_type")
                 logger.info(f"OneBot lifecycle: {sub}")
@@ -393,8 +427,7 @@ class OneBotClient:
 
         while self._running:
             await self._reconnect_loop()
-
-            if not self._conn:
+            if not self._conn or not self._running:
                 continue
 
             try:
@@ -406,17 +439,23 @@ class OneBotClient:
                         logger.warning(f"Invalid JSON: {raw[:200]}")
                     except Exception:
                         logger.exception("Error processing event")
+                # If we get here, connection closed cleanly with no explicit close frame
+                logger.info("Connection closed by server (clean). Did NapCat reject the auth?")
             except ConnectionClosed as e:
-                logger.warning(f"WebSocket closed: {e}")
+                logger.warning(f"WebSocket closed: code={getattr(e, 'code', '?')}, {e}")
             except asyncio.CancelledError:
                 break
-            except Exception:
-                logger.exception("WebSocket error, will reconnect...")
-                await asyncio.sleep(2)
+            except Exception as e:
+                logger.warning(f"WebSocket error: {e}")
             finally:
                 if self._conn:
-                    await self._conn.close()
+                    try:
+                        await self._conn.close()
+                    except Exception:
+                        pass
                     self._conn = None
+                # Always wait before reconnecting to prevent tight loops
+                await asyncio.sleep(1)
 
         logger.info("OneBot client stopped")
 

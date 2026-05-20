@@ -32,3 +32,5 @@ class ChatCompletionRequest(BaseModel):
     frequency_penalty: Optional[float] = 0
     user: Optional[str] = None
     chat_id: Optional[int] = None
+    is_admin: Optional[bool] = False
+    user_id: Optional[str] = None
