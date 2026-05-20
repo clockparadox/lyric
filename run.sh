@@ -4,11 +4,13 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 BACK_DIR="$DIR/src/back"
 
 echo "=== Lyric Bot ==="
-echo "Usage: ./run.sh [username] [mcp_config.json] [--qq]"
+echo "Usage: ./run.sh [username] [mcp_config.json] [--qq|--onebot]"
 echo ""
-echo "  API server:  python src/back/main.py <username> <mcp_config.json>"
+echo "  API server:   python src/back/main.py <username> <mcp_config.json>"
 echo "  Telegram bot: python src/back/telebot.py"
-echo "  QQ bot:       python src/back/qqbot.py"
+echo "  QQ bot (official):  python src/back/qqbot.py"
+echo "  OneBot (personal):  python src/back/onebot.py"
+echo "  Use --qq for official QQ bot, --onebot for personal QQ account"
 echo ""
 
 PYTHON="${DIR}/.venv/bin/python"
@@ -25,15 +27,22 @@ sleep 2
 BOT_PID=$!
 echo "Telegram Bot PID: $BOT_PID"
 
-# Optionally start QQ bot if --qq flag is passed
+# Optional frontends
 QQ_PID=""
+ONEBOT_PID=""
 for arg in "$@"; do
-    if [ "$arg" = "--qq" ]; then
-        "$PYTHON" "$BACK_DIR/qqbot.py" &
-        QQ_PID=$!
-        echo "QQ Bot PID: $QQ_PID"
-        break
-    fi
+    case "$arg" in
+        --qq)
+            "$PYTHON" "$BACK_DIR/qqbot.py" &
+            QQ_PID=$!
+            echo "QQ Bot PID: $QQ_PID"
+            ;;
+        --onebot)
+            "$PYTHON" "$BACK_DIR/onebot.py" &
+            ONEBOT_PID=$!
+            echo "OneBot PID: $ONEBOT_PID"
+            ;;
+    esac
 done
 
 cleanup() {
@@ -41,6 +50,7 @@ cleanup() {
     kill $API_PID 2>/dev/null || true
     kill $BOT_PID 2>/dev/null || true
     [ -n "$QQ_PID" ] && kill $QQ_PID 2>/dev/null || true
+    [ -n "$ONEBOT_PID" ] && kill $ONEBOT_PID 2>/dev/null || true
     wait 2>/dev/null || true
 }
 trap cleanup INT TERM

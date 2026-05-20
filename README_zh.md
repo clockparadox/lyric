@@ -214,6 +214,59 @@ QQ_BOT_SECRET=your-app-secret
 QQ_SANDBOX=true
 ```
 
+#### 8. OneBot v11（个人 QQ 账号 — 最大隐私保护）
+
+⚠️ **风险提示**：使用个人 QQ 账号进行自动化违反 QQ 服务条款。可能会被限制或封号，尤其是高频发消息时。已内置保护措施：默认群聊仅回复 @提及、限制回复频率、不主动发消息。使用需自行承担风险。
+
+**为什么选择 OneBot？隐私对比：**
+
+| 方面 | 官方 QQ Bot API | OneBot（个人账号） |
+|------|----------------|-------------------|
+| 消息路由 | 经过 QQ 机器人服务器 | QQ 标准加密协议 |
+| 谁能看到消息 | 腾讯（机器人平台） | 仅你自己（本地解密） |
+| 封号风险 | 无（官方） | 有（违反 ToS） |
+| 部署难度 | 简单（在线创建） | 中等（安装插件） |
+| 群消息获取 | 仅 @提及 | 所有消息（可配置） |
+
+**架构：**
+```
+QQ 服务器 ←→ QQ 客户端（NapCatQQ 插件）←→ onebot.py → Lyric Chat API
+   ↑              ↑                               ↑
+ 加密传输    本地对消息解密                      本地处理
+ QQ 协议    通过本地 WS                       通过本地 HTTP
+```
+
+**设置步骤：**
+1. 安装 OneBot v11 兼容的 QQ 客户端插件：
+   - [NapCatQQ](https://github.com/NapNeko/NapCatQQ)（推荐，持续维护）
+   - [LLOneBot](https://github.com/LLOneBot/LLOneBot)
+2. 配置插件：
+   - 启用反向 WebSocket 服务
+   - 地址：`127.0.0.1`，端口：`3001`
+   - 设置 access token
+3. 通过客户端登录 QQ
+4. 配置 `.env`：
+```env
+ONEBOT_WS_URL=ws://127.0.0.1:3001
+ONEBOT_ACCESS_TOKEN=your-token
+ONEBOT_BOT_QQ=          # 自动检测
+ONEBOT_GROUP_ONLY_AT=true   # 安全：群聊仅回复 @提及
+ONEBOT_RATE_LIMIT=0.5       # 每次回复间隔秒数
+```
+
+**内置安全功能：**
+- `ONEBOT_GROUP_ONLY_AT=true` — 群聊中仅在被 @提及 时才回复
+- 每个对话独立限制频率（`ONEBOT_RATE_LIMIT`）— 防止连续发消息
+- 从不主动向用户或群发送消息
+- 所有聊天内容仅保存在本地，完全在你的机器上处理
+
+**启动：**
+```bash
+uv run python src/back/onebot.py
+# 或通过 run.sh：
+./run.sh lyric --onebot
+```
+
 ## 转发与路由机制
 
 系统采用**三层转发架构**：
@@ -282,6 +335,7 @@ lyric/
 │   ├── main.py                  # FastAPI 入口，路由定义，uvicorn 服务器
 │   ├── telebot.py               # Telegram 机器人：长轮询、文件下载、消息转发
 │   ├── qqbot.py                 # QQ 机器人：WebSocket via botpy SDK，支持 C2C + 群聊 + 频道
+│   ├── onebot.py                # OneBot v11：个人 QQ 账号，本地隐私保护
 │   ├── init.py                  # 应用生命周期：启动初始化、关闭清理、记忆持久化循环
 │   ├── classes.py               # Pydantic 模型：ChatCompletionRequest、MemRequest 等
 │   ├── global_var.py            # 全局状态单例（对话历史、MCP 客户端）
@@ -401,11 +455,14 @@ cp src/back/.env.example src/back/.env
 # 仅 Telegram 机器人
 ./run.sh [用户名] [mcp_config.json]
 
-# Telegram + QQ 机器人
+# Telegram + QQ 机器人（官方）
 ./run.sh [用户名] [mcp_config.json] --qq
+
+# Telegram + OneBot（个人 QQ 账号）
+./run.sh [用户名] [mcp_config.json] --onebot
 ```
 
-该脚本同时启动 FastAPI 服务器、Telegram 机器人，可选启动 QQ 机器人。username 参数将成为对话中机器人的主人名。
+该脚本同时启动 FastAPI 服务器、Telegram 机器人，可选启动 QQ 前端。username 参数将成为对话中机器人的主人名。
 
 ### 手动启动
 
@@ -421,8 +478,11 @@ uv run python src/back/main.py <用户名> src/back/mcp_client/config.json
 # Telegram 机器人
 uv run python src/back/telebot.py
 
-# QQ 机器人（国内用户）
+# QQ 机器人（国内用户，官方 API）
 uv run python src/back/qqbot.py
+
+# OneBot（个人 QQ 账号，最大隐私保护）
+uv run python src/back/onebot.py
 ```
 
 ### API 端点

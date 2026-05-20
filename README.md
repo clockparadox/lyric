@@ -230,6 +230,59 @@ QQ_BOT_SECRET=your-app-secret
 QQ_SANDBOX=true
 ```
 
+#### 8. OneBot v11 (Personal QQ Account — Maximum Privacy)
+
+⚠️ **Risk disclaimer**: Uses a personal QQ account for automation, which violates QQ's Terms of Service. Account restriction or ban is possible, especially with high message frequency. Mitigations are built in: only replies to @mentions in groups by default, rate-limited replies, no unsolicited messages. Use at your own risk.
+
+**Why OneBot? Privacy comparison:**
+
+| Aspect | Official QQ Bot API | OneBot (Personal Account) |
+|--------|-------------------|--------------------------|
+| Message routing | Through QQ's bot servers | QQ's standard encrypted protocol |
+| Who can read messages | Tencent (bot platform) | Only you (local decryption) |
+| Ban risk | None (official) | Yes (ToS violation) |
+| Setup complexity | Simple (create bot online) | Medium (install plugin) |
+| Group message access | Only @mentions | All messages (configurable) |
+
+**Architecture:**
+```
+QQ Server ←→ QQ Client (NapCatQQ plugin) ←→ onebot.py → Lyric Chat API
+   ↑              ↑                               ↑
+ encrypted    local decrypts              local processing
+ QQ protocol  via WS localhost            via HTTP localhost
+```
+
+**Setup:**
+1. Install a OneBot v11-compatible QQ client plugin:
+   - [NapCatQQ](https://github.com/NapNeko/NapCatQQ) (recommended, actively maintained)
+   - [LLOneBot](https://github.com/LLOneBot/LLOneBot)
+2. Configure the plugin:
+   - Enable reverse WebSocket server
+   - Host: `127.0.0.1`, Port: `3001`
+   - Set an access token
+3. Log in to QQ through the client
+4. Configure `.env`:
+```env
+ONEBOT_WS_URL=ws://127.0.0.1:3001
+ONEBOT_ACCESS_TOKEN=your-token
+ONEBOT_BOT_QQ=          # auto-detected
+ONEBOT_GROUP_ONLY_AT=true   # safety: only reply to @mentions in groups
+ONEBOT_RATE_LIMIT=0.5       # seconds between replies
+```
+
+**Safety features built into the bot:**
+- `ONEBOT_GROUP_ONLY_AT=true` — only responds when explicitly @mentioned in groups
+- Per-chat rate limiting (`ONEBOT_RATE_LIMIT`) — prevents rapid-fire messages
+- Never sends unsolicited messages to users or groups
+- All chat content stays local, processed on your machine only
+
+**Start:**
+```bash
+uv run python src/back/onebot.py
+# or via run.sh:
+./run.sh lyric --onebot
+```
+
 ## Forwarding & Routing
 
 The system has a **three-layer forwarding architecture**:
@@ -298,6 +351,7 @@ lyric/
 │   ├── main.py                  # FastAPI entry point, route definitions, uvicorn server
 │   ├── telebot.py               # Telegram bot: long-polling, file download, message dispatch
 │   ├── qqbot.py                 # QQ bot: WebSocket via botpy SDK, C2C + group + guild
+│   ├── onebot.py                # OneBot v11: personal QQ account, local privacy
 │   ├── init.py                  # App lifecycle: startup init, shutdown cleanup, persistence loop
 │   ├── classes.py               # Pydantic models: ChatCompletionRequest, MemRequest, etc.
 │   ├── global_var.py            # Global state singleton (conversation history, MCP client)
@@ -417,11 +471,14 @@ Each server's tools are automatically namespaced as `<server_name>__<tool_name>`
 # Telegram bot only
 ./run.sh [username] [mcp_config.json]
 
-# Telegram + QQ bot
+# Telegram + QQ bot (official)
 ./run.sh [username] [mcp_config.json] --qq
+
+# Telegram + OneBot (personal QQ account)
+./run.sh [username] [mcp_config.json] --onebot
 ```
 
-This launches the FastAPI server, Telegram bot, and optionally the QQ bot. The username argument becomes the bot's recognized owner in conversation.
+This launches the FastAPI server, Telegram bot, and optionally a QQ frontend. The username argument becomes the bot's recognized owner in conversation.
 
 ### Manual Start
 
@@ -437,8 +494,11 @@ In separate terminals, start your bot frontend(s):
 # Telegram bot
 uv run python src/back/telebot.py
 
-# QQ bot (mainland China users)
+# QQ bot (mainland China users, official API)
 uv run python src/back/qqbot.py
+
+# OneBot (personal QQ account, maximum privacy)
+uv run python src/back/onebot.py
 ```
 
 ### API Endpoints

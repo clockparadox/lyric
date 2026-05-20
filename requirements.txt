@@ -54,3 +54,6 @@ uvicorn==0.40.0
 
 # QQ Bot (optional, for mainland China users)
 # qq-botpy>=1.2.1
+
+# OneBot v11 (personal QQ account)
+# websockets

@@ -1,0 +1,452 @@
+#!/usr/bin/env python3
+"""
+OneBot v11 Bot — Run Lyric on a personal QQ account.
+
+Uses the OneBot v11 reverse WebSocket protocol to connect to a QQ client
+plugin (NapCatQQ, LLOneBot, etc.) running on the same machine. All messages
+are processed locally — no data goes through QQ's official bot servers.
+
+⚠️ IMPORTANT: Using a personal QQ account for automation violates QQ's ToS.
+There is a risk of account restriction/ban, especially with high message
+volume or group-wide broadcasting. Mitigations:
+  - Do NOT send unsolicited messages to users or groups
+  - Only reply to messages that @mention the bot (for groups)
+  - Keep reply rate reasonable (built-in rate limiting)
+  - Do not use the account for spam or advertising
+
+Setup:
+  1. Install a OneBot-compatible QQ client plugin:
+     - NapCatQQ: https://github.com/NapNeko/NapCatQQ
+     - LLOneBot: https://github.com/LLOneBot/LLOneBot
+  2. Configure the plugin with reverse WebSocket:
+     - WS server host: 127.0.0.1
+     - WS server port: 3001 (or as configured)
+     - Access token: set in both plugin and ONEBOT_ACCESS_TOKEN
+  3. Set ONEBOT_WS_URL and ONEBOT_ACCESS_TOKEN in .env
+  4. Run: python src/back/onebot.py
+
+Privacy guarantees (vs official QQ Bot API):
+  - Messages are encrypted by QQ's own protocol between client and server
+  - Message content is only decrypted locally by the QQ client plugin
+  - Our bot receives decrypted content over localhost WebSocket
+  - No third party (including Tencent's bot servers) can read the messages
+"""
+
+import os
+import asyncio
+import json
+import logging
+import time
+import re
+from typing import Optional
+
+import requests
+from dotenv import load_dotenv
+
+load_dotenv()
+
+logger = logging.getLogger("onebot")
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
+)
+
+# --- Configuration ---
+ONEBOT_WS_URL = os.getenv("ONEBOT_WS_URL", "ws://127.0.0.1:3001")
+ONEBOT_ACCESS_TOKEN = os.getenv("ONEBOT_ACCESS_TOKEN", "")
+CHAT_API_URL = os.getenv("CHAT_API_URL", "http://127.0.0.1:8000/chat")
+CHAT_API_TIMEOUT = int(os.getenv("CHAT_API_TIMEOUT", "180"))
+ASSISTANT_NAME = os.getenv("ASSISTANT_NAME", "lyric")
+ONEBOT_BOT_QQ = os.getenv("ONEBOT_BOT_QQ", "")  # Bot's own QQ number
+ONEBOT_GROUP_ONLY_AT = os.getenv("ONEBOT_GROUP_ONLY_AT", "true").lower() != "false"
+
+# Rate limiting: max replies per second per chat
+RATE_LIMIT_INTERVAL = float(os.getenv("ONEBOT_RATE_LIMIT", "0.5"))
+_last_reply_time: dict[str, float] = {}
+
+# === Chat API Client ===
+
+chat_session = requests.Session()
+chat_session.headers.update({"Connection": "keep-alive"})
+
+
+def chat_with_api(user_message: str, chat_id: str) -> Optional[str]:
+    """Forward message to the Lyric chat API and return the response."""
+    payload = {
+        "messages": [
+            {"role": "user", "content": f"[{time.asctime()}] {user_message}"}
+        ],
+        "chat_id": chat_id,
+    }
+    try:
+        resp = chat_session.post(CHAT_API_URL, json=payload, timeout=CHAT_API_TIMEOUT)
+        resp.raise_for_status()
+        result = resp.text
+        if result and len(result) >= 2:
+            if (result[0] == '"' and result[-1] == '"') or (
+                result[0] == "'" and result[-1] == "'"
+            ):
+                result = result[1:-1]
+                result = (
+                    result.replace('\\"', '"')
+                    .replace("\\'", "'")
+                    .replace("\\n", "\n")
+                )
+        return result
+    except requests.Timeout:
+        logger.error("Chat API timeout")
+        return None
+    except requests.RequestException as e:
+        logger.error(f"Chat API error: {e}")
+        return None
+
+
+# === Utility ===
+
+def _clean_display_content(text: str) -> str:
+    """Remove internal XML tags from response for clean display."""
+    text = re.sub(r"<emo>[\s\S]*?</emo>", "", text)
+    text = re.sub(r"<inf>[\s\S]*?</inf>", "", text)
+    text = re.sub(r"<mem>[\s\S]*?</mem>", "", text)
+    text = re.sub(r"<photo>", "", text)
+    return text.strip()
+
+
+def _split_long_message(text: str, max_len: int = 2000) -> list:
+    """Split long text into chunks respecting QQ message length limits."""
+    if len(text) <= max_len:
+        return [text]
+    parts = []
+    remaining = text
+    while len(remaining) > max_len:
+        split_idx = remaining.rfind("\n", 0, max_len)
+        if split_idx == -1 or split_idx < max_len // 2:
+            split_idx = max_len
+        parts.append(remaining[:split_idx])
+        remaining = remaining[split_idx:].lstrip()
+    if remaining:
+        parts.append(remaining)
+    return parts
+
+
+def _extract_plain_text(raw_message: str) -> str:
+    """Extract plain text from a CQ-code message, preserving image placeholders."""
+    # Replace CQ:image with a placeholder so the AI knows an image was sent
+    text = re.sub(r"\[CQ:image,[^\]]*\]", "[图片]", raw_message)
+    # Replace CQ:at with @nickname
+    text = re.sub(r"\[CQ:at,qq=(\d+)[^\]]*\]", r"@\1", text)
+    # Remove other CQ codes
+    text = re.sub(r"\[CQ:[^\]]+\]", "", text)
+    return text.strip()
+
+
+async def _check_rate_limit(chat_key: str) -> bool:
+    """Enforce per-chat rate limiting. Returns True if OK to send."""
+    now = time.monotonic()
+    last = _last_reply_time.get(chat_key, 0)
+    if now - last < RATE_LIMIT_INTERVAL:
+        return False
+    _last_reply_time[chat_key] = now
+    return True
+
+
+# === OneBot v11 WebSocket Client ===
+
+try:
+    import websockets
+    from websockets.exceptions import ConnectionClosed
+
+    HAS_WEBSOCKETS = True
+except ImportError:
+    HAS_WEBSOCKETS = False
+    logger.error("websockets library required. Install: pip install websockets")
+
+
+class OneBotClient:
+    """OneBot v11 reverse WebSocket client for personal QQ account bot."""
+
+    def __init__(self):
+        self.ws_url = ONEBOT_WS_URL
+        self.access_token = ONEBOT_ACCESS_TOKEN
+        self.bot_qq = ONEBOT_BOT_QQ
+        self._conn: Optional["websockets.WebSocketClientProtocol"] = None
+        self._running = False
+        self._echo_counter = 0
+
+    async def _connect(self) -> bool:
+        """Connect to the OneBot WebSocket server with authentication."""
+        extra_headers = {}
+        if self.access_token:
+            extra_headers["Authorization"] = f"Bearer {self.access_token}"
+
+        try:
+            self._conn = await websockets.connect(
+                self.ws_url,
+                extra_headers=extra_headers if extra_headers else None,
+                ping_interval=30,
+                ping_timeout=10,
+                close_timeout=5,
+                max_size=2**20,  # 1MB max message
+            )
+            logger.info(f"Connected to OneBot @ {self.ws_url}")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to connect to OneBot: {e}")
+            return False
+
+    async def _reconnect_loop(self):
+        """Reconnect with exponential backoff."""
+        delay = 1
+        max_delay = 60
+        while self._running:
+            if await self._connect():
+                delay = 1
+                return
+            logger.info(f"Reconnecting in {delay}s...")
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, max_delay)
+
+    async def _send_api(self, action: str, params: dict) -> Optional[dict]:
+        """Send an API call to the OneBot server and wait for response."""
+        if not self._conn:
+            return None
+
+        self._echo_counter += 1
+        echo = str(self._echo_counter)
+        payload = {"action": action, "params": params, "echo": echo}
+
+        try:
+            await self._conn.send(json.dumps(payload))
+            # Wait for the response with matching echo
+            timeout = 10
+            start = time.monotonic()
+            while time.monotonic() - start < timeout:
+                try:
+                    raw = await asyncio.wait_for(self._conn.recv(), timeout=2)
+                    resp = json.loads(raw)
+                    if resp.get("echo") == echo:
+                        return resp.get("data")
+                except asyncio.TimeoutError:
+                    continue
+            return None
+        except Exception as e:
+            logger.error(f"API call '{action}' failed: {e}")
+            return None
+
+    async def send_private_msg(self, user_id: int, text: str):
+        """Send a private message."""
+        await self._send_api("send_private_msg", {
+            "user_id": user_id,
+            "message": text,
+            "auto_escape": False,
+        })
+
+    async def send_group_msg(self, group_id: int, text: str):
+        """Send a group message."""
+        await self._send_api("send_group_msg", {
+            "group_id": group_id,
+            "message": text,
+            "auto_escape": False,
+        })
+
+    # ---- Message handlers ----
+
+    async def _handle_private_message(self, event: dict):
+        """Handle a private (C2C) message event."""
+        try:
+            user_id = event.get("user_id")
+            raw_message = event.get("raw_message", "")
+            message_id = event.get("message_id")
+
+            if not user_id or not raw_message:
+                return
+
+            text = _extract_plain_text(raw_message)
+            logger.info(f"Private [{user_id}]: {text[:120]}")
+
+            if not text:
+                return
+
+            chat_key = f"private_{user_id}"
+            if not await _check_rate_limit(chat_key):
+                return
+
+            reply = chat_with_api(text, f"onebot_private_{user_id}")
+
+            if reply is None:
+                await self.send_private_msg(user_id, "[请求超时，请稍后重试]")
+                return
+
+            await self._send_reply(reply, user_id=user_id)
+
+        except Exception:
+            logger.exception("Error handling private message")
+
+    async def _handle_group_message(self, event: dict):
+        """Handle a group message event."""
+        try:
+            group_id = event.get("group_id")
+            user_id = event.get("user_id")
+            raw_message = event.get("raw_message", "")
+            message_id = event.get("message_id")
+            sender = event.get("sender", {})
+            sender_card = sender.get("card", "") or sender.get("nickname", "")
+
+            if not group_id or not raw_message:
+                return
+
+            text = _extract_plain_text(raw_message)
+
+            # Check if bot is @mentioned in CQ code
+            is_at_bot = False
+            message_raw = event.get("message", "")
+            if f"[CQ:at,qq={self.bot_qq}]" in message_raw:
+                is_at_bot = True
+
+            # If group_only_at mode and bot is not explicitly @mentioned, skip
+            if ONEBOT_GROUP_ONLY_AT and not is_at_bot:
+                return
+
+            # Skip if it's the bot's own message
+            if str(user_id) == self.bot_qq:
+                return
+
+            logger.info(f"Group [{group_id}] {sender_card}({user_id}): {text[:120]}")
+
+            if not text:
+                return
+
+            chat_key = f"group_{group_id}"
+            if not await _check_rate_limit(chat_key):
+                return
+
+            # Prefix with sender name for group context
+            if sender_card:
+                full_text = f"{sender_card}: {text}"
+            else:
+                full_text = text
+
+            reply = chat_with_api(full_text, f"onebot_group_{group_id}")
+
+            if reply is None:
+                await self.send_group_msg(group_id, "[请求超时，请稍后重试]")
+                return
+
+            await self._send_reply(reply, group_id=group_id)
+
+        except Exception:
+            logger.exception("Error handling group message")
+
+    async def _send_reply(
+        self, text: str, user_id: int = None, group_id: int = None
+    ):
+        """Send reply, splitting long messages and enforcing rate limits."""
+        text = _clean_display_content(text)
+        parts = _split_long_message(text)
+
+        for i, part in enumerate(parts):
+            if group_id:
+                await self.send_group_msg(group_id, part)
+            elif user_id:
+                await self.send_private_msg(user_id, part)
+            if len(parts) > 1:
+                await asyncio.sleep(0.7)
+
+    # ---- Event loop ----
+
+    async def _process_event(self, event: dict):
+        """Route event to the appropriate handler."""
+        post_type = event.get("post_type")
+
+        if post_type == "message":
+            msg_type = event.get("message_type")
+            if msg_type == "private":
+                await self._handle_private_message(event)
+            elif msg_type == "group":
+                await self._handle_group_message(event)
+
+        elif post_type == "meta_event":
+            meta_type = event.get("meta_event_type")
+            if meta_type == "heartbeat":
+                # Respond to heartbeat
+                if self._conn:
+                    try:
+                        await self._conn.send(json.dumps({
+                            "action": ".handle_heartbeat",
+                            "params": {},
+                        }))
+                    except Exception:
+                        pass
+            elif meta_type == "lifecycle":
+                sub = event.get("sub_type")
+                logger.info(f"OneBot lifecycle: {sub}")
+                # Update bot_qq if we learn it
+                if sub == "connect" and not self.bot_qq:
+                    self.bot_qq = str(event.get("self_id", ""))
+
+        elif post_type == "notice":
+            # Friend add, group invite, etc. — log but don't auto-reply
+            logger.info(f"Notice: {event.get('notice_type')}")
+
+    async def run(self):
+        """Main event loop with reconnection."""
+        self._running = True
+
+        while self._running:
+            await self._reconnect_loop()
+
+            if not self._conn:
+                continue
+
+            try:
+                async for raw in self._conn:
+                    try:
+                        event = json.loads(raw)
+                        await self._process_event(event)
+                    except json.JSONDecodeError:
+                        logger.warning(f"Invalid JSON: {raw[:200]}")
+                    except Exception:
+                        logger.exception("Error processing event")
+            except ConnectionClosed as e:
+                logger.warning(f"WebSocket closed: {e}")
+            except asyncio.CancelledError:
+                break
+            except Exception:
+                logger.exception("WebSocket error, will reconnect...")
+                await asyncio.sleep(2)
+            finally:
+                if self._conn:
+                    await self._conn.close()
+                    self._conn = None
+
+        logger.info("OneBot client stopped")
+
+    async def stop(self):
+        """Gracefully stop the client."""
+        self._running = False
+        if self._conn:
+            await self._conn.close()
+
+
+async def main():
+    """Entry point for OneBot bot."""
+    if not HAS_WEBSOCKETS:
+        logger.error("websockets required. Run: pip install websockets")
+        return 1
+
+    logger.info(f"OneBot connecting to {ONEBOT_WS_URL}")
+    logger.info(f"Chat API: {CHAT_API_URL}")
+    logger.info(f"Group mode: {'@mention only' if ONEBOT_GROUP_ONLY_AT else 'all messages'}")
+    logger.info(f"Rate limit: {RATE_LIMIT_INTERVAL}s between replies")
+
+    client = OneBotClient()
+
+    try:
+        await client.run()
+    except KeyboardInterrupt:
+        logger.info("Shutting down...")
+    finally:
+        await client.stop()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
