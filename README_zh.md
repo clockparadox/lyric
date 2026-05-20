@@ -185,6 +185,35 @@ npm install -g @anthropic-ai/opencode
 OPENCODE_MODEL_NAME=q36
 ```
 
+#### 7. QQ 机器人（官方 API，无封号风险）
+
+面向无法使用 Telegram 的国内用户。使用 QQ 开放平台官方 API，通过 `botpy` SDK 实现。
+
+**设置步骤：**
+1. 在 [https://q.qq.com](https://q.qq.com)（QQ开放平台）创建机器人
+2. 进入开发者设置 → 获取 **AppID**（机器人ID）和 **AppSecret**（凭证）
+3. 沙箱模式（`QQ_SANDBOX=true`）下，将自己添加为测试者。仅测试者可互动。
+4. 公开使用需提交审核，设置 `QQ_SANDBOX=false`
+
+**互动模式：**
+| 模式 | 使用方式 | 对话 ID 前缀 |
+|------|---------|-------------|
+| C2C（私聊） | 直接向机器人发消息 | `qq_c2c_{openid}` |
+| 群聊 | 将机器人加入群聊，@提及 | `qq_group_{group_id}` |
+| 频道 | 在频道中 @提及机器人 | `qq_guild_{channel}` |
+| 频道私信 | 频道内私信机器人 | `qq_dm_{guild}` |
+
+**频率限制**（QQ 官方机器人限制）：
+- 被动回复（回复用户消息）：每用户每分钟 3 条
+- 主动消息（机器人主动发送）：需用户同意接收
+
+配置：
+```env
+QQ_BOT_APP_ID=102xxxxxx
+QQ_BOT_SECRET=your-app-secret
+QQ_SANDBOX=true
+```
+
 ## 转发与路由机制
 
 系统采用**三层转发架构**：
@@ -252,6 +281,7 @@ lyric/
 ├── src/back/
 │   ├── main.py                  # FastAPI 入口，路由定义，uvicorn 服务器
 │   ├── telebot.py               # Telegram 机器人：长轮询、文件下载、消息转发
+│   ├── qqbot.py                 # QQ 机器人：WebSocket via botpy SDK，支持 C2C + 群聊 + 频道
 │   ├── init.py                  # 应用生命周期：启动初始化、关闭清理、记忆持久化循环
 │   ├── classes.py               # Pydantic 模型：ChatCompletionRequest、MemRequest 等
 │   ├── global_var.py            # 全局状态单例（对话历史、MCP 客户端）
@@ -368,10 +398,14 @@ cp src/back/.env.example src/back/.env
 ### 快速启动
 
 ```bash
+# 仅 Telegram 机器人
 ./run.sh [用户名] [mcp_config.json]
+
+# Telegram + QQ 机器人
+./run.sh [用户名] [mcp_config.json] --qq
 ```
 
-该脚本同时启动 FastAPI 服务器和 Telegram 机器人。username 参数将成为对话中机器人的主人名。
+该脚本同时启动 FastAPI 服务器、Telegram 机器人，可选启动 QQ 机器人。username 参数将成为对话中机器人的主人名。
 
 ### 手动启动
 
@@ -381,10 +415,14 @@ cp src/back/.env.example src/back/.env
 uv run python src/back/main.py <用户名> src/back/mcp_client/config.json
 ```
 
-在另一个终端中启动 Telegram 机器人：
+在不同终端中分别启动前端机器人：
 
 ```bash
+# Telegram 机器人
 uv run python src/back/telebot.py
+
+# QQ 机器人（国内用户）
+uv run python src/back/qqbot.py
 ```
 
 ### API 端点

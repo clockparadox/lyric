@@ -17,6 +17,7 @@
 - **Home Assistant**: For smart home device control
 - **Amap (高德) API key**: For weather queries
 - **Non-GFW server**: For Telegram API proxy (GFW users only)
+- **QQ Bot Platform**: For QQ bot (mainland China users, no GFW needed)
 
 ## Quick Start
 
@@ -96,15 +97,32 @@ server {
 
 Set `TELEGRAM_BASE_URL=https://your-domain.com` in `.env`.
 
-### 6. Run
+### 6a. QQ Bot Setup (Alternative to Telegram)
+
+1. Create bot at https://q.qq.com → Developer Settings
+2. Get AppID and AppSecret
+3. Configure in `.env`:
+   ```env
+   QQ_BOT_APP_ID=102xxxxxx
+   QQ_BOT_SECRET=your-app-secret
+   QQ_SANDBOX=true
+   ```
+4. In sandbox mode, add your QQ as a tester
+5. Start the QQ bot: `uv run python src/back/qqbot.py`
+
+### 6b. Run
 
 ```bash
-# Option A: Quick start
+# Option A: Quick start (Telegram only)
 ./run.sh <username>
 
-# Option B: Manual
+# Option B: Quick start with QQ bot
+./run.sh <username> --qq
+
+# Option C: Manual
 uv run python src/back/main.py <username> src/back/mcp_client/config.json &
 uv run python src/back/telebot.py &
+uv run python src/back/qqbot.py &    # optional
 ```
 
 ## Environment Variables Quick Reference

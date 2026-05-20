@@ -51,3 +51,6 @@ types-pyyaml==6.0.12.20250915
 typing-extensions==4.15.0
 typing-inspection==0.4.2
 uvicorn==0.40.0
+
+# QQ Bot (optional, for mainland China users)
+# qq-botpy>=1.2.1

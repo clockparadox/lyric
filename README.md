@@ -201,6 +201,35 @@ Configuration:
 OPENCODE_MODEL_NAME=q36   # model name for opencode to use
 ```
 
+#### 7. QQ Bot (Official API — No Ban Risk)
+
+For mainland China users who cannot access Telegram. Uses the official QQ Bot Platform API through the `botpy` SDK.
+
+**Setup:**
+1. Create a bot at [https://q.qq.com](https://q.qq.com) (QQ开放平台)
+2. Go to Developer Settings → get **AppID** (机器人ID) and **AppSecret** (凭证)
+3. In sandbox mode (`QQ_SANDBOX=true`), add yourself as a tester. Only testers can interact.
+4. For public use, submit the bot for review and set `QQ_SANDBOX=false`
+
+**Interaction modes:**
+| Mode | How users interact | Chat ID prefix |
+|------|-------------------|----------------|
+| C2C (private) | Send messages directly to the bot | `qq_c2c_{openid}` |
+| Group | Add bot to group, @mention it | `qq_group_{group_id}` |
+| Guild channel | @mention in guild channel | `qq_guild_{channel}` |
+| Guild DM | Direct message in guild | `qq_dm_{guild}` |
+
+**Rate limits** (QQ Official Bot restrictions):
+- Passive replies (replying to a user message): 3 per user per minute
+- Active messages (bot-initiated): requires user opt-in
+
+Configuration:
+```env
+QQ_BOT_APP_ID=102xxxxxx
+QQ_BOT_SECRET=your-app-secret
+QQ_SANDBOX=true
+```
+
 ## Forwarding & Routing
 
 The system has a **three-layer forwarding architecture**:
@@ -268,6 +297,7 @@ lyric/
 ├── src/back/
 │   ├── main.py                  # FastAPI entry point, route definitions, uvicorn server
 │   ├── telebot.py               # Telegram bot: long-polling, file download, message dispatch
+│   ├── qqbot.py                 # QQ bot: WebSocket via botpy SDK, C2C + group + guild
 │   ├── init.py                  # App lifecycle: startup init, shutdown cleanup, persistence loop
 │   ├── classes.py               # Pydantic models: ChatCompletionRequest, MemRequest, etc.
 │   ├── global_var.py            # Global state singleton (conversation history, MCP client)
@@ -384,10 +414,14 @@ Each server's tools are automatically namespaced as `<server_name>__<tool_name>`
 ### Quick Start
 
 ```bash
+# Telegram bot only
 ./run.sh [username] [mcp_config.json]
+
+# Telegram + QQ bot
+./run.sh [username] [mcp_config.json] --qq
 ```
 
-This launches both the FastAPI server and the Telegram bot. The username argument becomes the bot's recognized owner in conversation.
+This launches the FastAPI server, Telegram bot, and optionally the QQ bot. The username argument becomes the bot's recognized owner in conversation.
 
 ### Manual Start
 
@@ -397,10 +431,14 @@ Start the API server:
 uv run python src/back/main.py <username> src/back/mcp_client/config.json
 ```
 
-In a separate terminal, start the Telegram bot:
+In separate terminals, start your bot frontend(s):
 
 ```bash
+# Telegram bot
 uv run python src/back/telebot.py
+
+# QQ bot (mainland China users)
+uv run python src/back/qqbot.py
 ```
 
 ### API Endpoints
