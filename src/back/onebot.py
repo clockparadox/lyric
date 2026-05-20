@@ -350,18 +350,18 @@ class OneBotClient:
             # Sanitize prompt injection
             text, threats = sanitize_message(text)
 
-            # Per-user chat context so each user has separate conversation
-            chat_id = f"onebot_group_{group_id}_{user_id}"
+            # Group uses shared conversation history, users distinguished by 【name】 prefix
+            chat_id = f"onebot_group_{group_id}"
 
             chat_key = f"group_{group_id}"
             if not await _check_rate_limit(chat_key):
                 return
 
-            # Prefix with sender name for group context
+            # Prefix with sender name for group context via 【】 markers
             if sender_card:
-                full_text = f"{sender_card}: {text}"
+                full_text = f"【{sender_card}】{text}"
             else:
-                full_text = text
+                full_text = f"【用户{user_id}】{text}"
 
             # Pass is_admin flag to the API
             admin = check_admin(str(user_id))
