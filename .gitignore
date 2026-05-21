@@ -12,3 +12,9 @@ __pycache__/
 # Prompt injection detection model (download separately, see README)
 src/back/models/blocker/model/
 !src/back/models/blocker/model/.gitkeep
+
+# Runtime artifacts
+logs/
+*.db
+*.db-shm
+*.db-wal
