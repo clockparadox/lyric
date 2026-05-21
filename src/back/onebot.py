@@ -40,7 +40,7 @@ import time
 import re
 from typing import Optional
 
-import requests
+import aiohttp
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -65,11 +65,18 @@ _last_reply_time: dict[str, float] = {}
 
 # === Chat API Client ===
 
-chat_session = requests.Session()
-chat_session.headers.update({"Connection": "keep-alive"})
+chat_session: Optional[aiohttp.ClientSession] = None
 
 
-def chat_with_api(user_message: str, chat_id: str, is_admin: bool = False, user_id: str = "") -> Optional[str]:
+def _get_session() -> aiohttp.ClientSession:
+    global chat_session
+    if chat_session is None or chat_session.closed:
+        timeout = aiohttp.ClientTimeout(total=CHAT_API_TIMEOUT)
+        chat_session = aiohttp.ClientSession(timeout=timeout)
+    return chat_session
+
+
+async def chat_with_api(user_message: str, chat_id: str, is_admin: bool = False, user_id: str = "") -> Optional[str]:
     """Forward message to the Lyric chat API and return the response."""
     payload = {
         "messages": [
@@ -79,34 +86,32 @@ def chat_with_api(user_message: str, chat_id: str, is_admin: bool = False, user_
         "is_admin": is_admin,
         "user_id": user_id,
     }
+    session = _get_session()
     try:
-        resp = chat_session.post(CHAT_API_URL, json=payload, timeout=CHAT_API_TIMEOUT)
-        resp.raise_for_status()
-        result = resp.text
-        if result and len(result) >= 2:
-            if (result[0] == '"' and result[-1] == '"') or (
-                result[0] == "'" and result[-1] == "'"
-            ):
-                result = result[1:-1]
-                result = (
-                    result.replace('\\"', '"')
-                    .replace("\\'", "'")
-                    .replace("\\n", "\n")
-                )
-        return result
-    except requests.Timeout:
+        async with session.post(CHAT_API_URL, json=payload) as resp:
+            await resp.read()
+            if resp.status != 200:
+                body = await resp.text()
+                logger.error(f"Chat API HTTP {resp.status}: {body[:500]}")
+                return f"[API错误 {resp.status}] {body[:100]}"
+            result = await resp.text()
+            if result and len(result) >= 2:
+                if (result[0] == '"' and result[-1] == '"') or (
+                    result[0] == "'" and result[-1] == "'"
+                ):
+                    result = result[1:-1]
+                    result = (
+                        result.replace('\\"', '"')
+                        .replace("\\'", "'")
+                        .replace("\\n", "\n")
+                    )
+            return result
+    except asyncio.TimeoutError:
         logger.error(f"Chat API timeout after {CHAT_API_TIMEOUT}s")
         return "[请求超时]"
-    except requests.RequestException as e:
-        resp = e.response if hasattr(e, 'response') and e.response is not None else None
-        status = resp.status_code if resp else '?'
-        body = resp.text[:500] if resp else ''
-        logger.error(f"Chat API HTTP {status}: {e}")
-        if body:
-            logger.error(f"  Response body: {body}")
-        # Show the actual error to user for debugging (first 100 chars)
-        detail = body[:100] if body else str(e)[:100]
-        return f"[API错误 {status}] {detail}"
+    except aiohttp.ClientError as e:
+        logger.error(f"Chat API error: {e}")
+        return f"[API错误] {e}"
 
 
 # === Utility ===
@@ -540,8 +545,14 @@ async def start_in_process():
 
 async def stop_in_process():
     """Stop the in-process OneBot client."""
-    global _onebot_client
+    global _onebot_client, chat_session
     if _onebot_client:
         await _onebot_client.stop()
         _onebot_client = None
+    if chat_session and not chat_session.closed:
+        await chat_session.close()
+        chat_session = None
+
+
+if __name__ == "__main__":
     asyncio.run(main())
