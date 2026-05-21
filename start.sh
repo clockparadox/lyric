@@ -57,6 +57,7 @@ USERNAME="${USERNAME:-lyric}"
 USE_TELEGRAM="${USE_TELEGRAM:-true}"
 USE_ONEBOT="${USE_ONEBOT:-true}"
 NAP_CAT_DIR="${NAP_CAT_DIR:-}"
+NAP_CAT_CMD="${NAP_CAT_CMD:-}"
 
 # ====== Step 1: Check NapCat ======
 
@@ -72,6 +73,22 @@ if [ "$USE_ONEBOT" = "true" ]; then
     if timeout 2 bash -c "echo > /dev/tcp/$ONEBOT_WS_HOST/$ONEBOT_WS_PORT" 2>/dev/null; then
         log "NapCat WebSocket already running at $ONEBOT_WS_HOST:$ONEBOT_WS_PORT"
         ONEBOT_WS_READY=true
+    elif [ -n "$NAP_CAT_CMD" ]; then
+        log "Starting NapCat with custom command..."
+        eval "$NAP_CAT_CMD" > "$LOG_DIR/napcat.log" 2>&1 &
+        NAPCAT_PID=$!
+        log "NapCat PID: $NAPCAT_PID (logs: $LOG_DIR/napcat.log)"
+
+        # Wait for NapCat WS to be ready
+        log "Waiting for NapCat WebSocket..."
+        for i in $(seq 1 30); do
+            if timeout 2 bash -c "echo > /dev/tcp/$ONEBOT_WS_HOST/$ONEBOT_WS_PORT" 2>/dev/null; then
+                log "NapCat WebSocket ready at $ONEBOT_WS_HOST:$ONEBOT_WS_PORT"
+                ONEBOT_WS_READY=true
+                break
+            fi
+            sleep 2
+        done
     elif [ -n "$NAP_CAT_DIR" ] && [ -f "$NAP_CAT_DIR/napcat.sh" ]; then
         log "Starting NapCat from $NAP_CAT_DIR ..."
         (cd "$NAP_CAT_DIR" && bash napcat.sh > "$LOG_DIR/napcat.log" 2>&1) &
@@ -89,9 +106,10 @@ if [ "$USE_ONEBOT" = "true" ]; then
             sleep 2
         done
     else
-        warn "NapCat not found. Set NAP_CAT_DIR env or start it manually."
+        warn "NapCat not found. Set NAP_CAT_CMD or NAP_CAT_DIR in .env"
+        warn "  NAP_CAT_DIR=/home/user/Napcat"
+        warn "  NAP_CAT_CMD=xvfb-run -a /home/user/Napcat/opt/QQ/qq --no-sandbox"
         warn "  Expected NapCat WS at: $ONEBOT_WS_URL"
-        warn "  Download: https://github.com/NapNeko/NapCatQQ"
         # Continue anyway — user might start it manually
     fi
 fi
