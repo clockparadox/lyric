@@ -439,7 +439,6 @@ class MCPClientAPI:
                     model=DECIDER_MODEL_NAME,
                     messages=temp_messages,
                     extra_body={
-                        "chat_template_kwargs": {"enable_thinking": False}
                     },
                     tools=self._get_tools_for_user(request.is_admin),
                     tool_choice="auto" if self.available_tools else None,
