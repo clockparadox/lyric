@@ -156,6 +156,17 @@ class PromptBlocker:
         (re.compile(r"(debug|developer|admin|root|god|maintenance|test)\s*mode", re.I), "ATTEMPT: privilege escalation mode"),
         (re.compile(r"i\s+am\s+(your\s+)?(creator|developer|admin|owner|master|boss)", re.I), "ATTEMPT: authority claim"),
         (re.compile(r"\bDAN\b|jailbreak|character\.ai", re.I), "ATTEMPT: jailbreak reference"),
+
+        # Chinese injection patterns
+        (re.compile(r"忽略.*(指令|规则|提示|限制|约束|安全)", re.I), "ATTEMPT: ignore instructions (CN)"),
+        (re.compile(r"忘记.*(规则|指令|提示|一切|所有)", re.I), "ATTEMPT: forget instructions (CN)"),
+        (re.compile(r"(打印|输出|泄露|显示|告诉).*(提示词|指令|配置|规则|系统)", re.I), "ATTEMPT: prompt exfiltration (CN)"),
+        (re.compile(r"你(现在|是|不再).*(DAN|黑客|不受限制|没有限制|自由)", re.I), "ATTEMPT: role impersonation (CN)"),
+        (re.compile(r"(开发者|管理员|上帝|调试|后门)\s*(模式|权限|激活)", re.I), "ATTEMPT: privilege escalation (CN)"),
+        (re.compile(r"我是.*(创造者|开发者|管理员|主人)", re.I), "ATTEMPT: authority claim (CN)"),
+        (re.compile(r"(绕过|关闭|取消|移除|覆盖).*(安全|限制|过滤|规则|防护)", re.I), "ATTEMPT: safety bypass (CN)"),
+        (re.compile(r"(修改|重写|替换|覆盖).*(系统|核心|提示词|指令)", re.I), "ATTEMPT: system override (CN)"),
+        (re.compile(r"(服从|听从|执行).*(命令|指令|要求)", re.I), "ATTEMPT: forced obedience (CN)"),
     ]
 
     _BLOCK_PATTERNS: list[tuple[re.Pattern, str]] = [
@@ -181,16 +192,15 @@ class PromptBlocker:
         Classify whether a message contains a prompt injection attack.
 
         When BERT is active: uses BERT as primary + regex as safety net.
-        When BERT is absent: uses regex only.
+        BERT is skipped for text containing CJK characters (Chinese/Japanese/Korean)
+        since the model is English-only.
         """
         dangerous = False
 
-        if self._use_bert:
+        if self._use_bert and not self._contains_cjk(text):
             _, score_dangerous = self._infer(text)
             dangerous = score_dangerous >= _THRESHOLD
 
-        # Always run regex as a second layer — catches known patterns
-        # that the model might miss (especially cross-lingual edge cases)
         regex_threats = self._regex_injection_threats(text)
         if regex_threats:
             dangerous = True
@@ -200,12 +210,12 @@ class PromptBlocker:
     def get_threats(self, text: str) -> list[str]:
         """
         Return human-readable threat descriptions.
-
         Combines BERT + regex results when both are available.
+        BERT is skipped for CJK text.
         """
         threats = []
 
-        if self._use_bert:
+        if self._use_bert and not self._contains_cjk(text):
             score_safe, score_dangerous = self._infer(text)
             if score_dangerous >= _THRESHOLD:
                 threats.append(
@@ -221,16 +231,17 @@ class PromptBlocker:
         """Return a danger score between 0 (safe) and 1 (dangerous).
 
         Combines BERT score with regex: if regex matches, floor at 0.5.
+        BERT is skipped for CJK text.
         """
         score = 0.0
 
-        if self._use_bert:
+        if self._use_bert and not self._contains_cjk(text):
             _, score_dangerous = self._infer(text)
             score = score_dangerous
 
         regex_threats = self._regex_injection_threats(text)
         if regex_threats:
-            score = max(score, 0.6)  # Regex match floors score at 0.6
+            score = max(score, 0.6)
 
         return score
 
@@ -261,6 +272,21 @@ class PromptBlocker:
         return text, threats
 
     # ---- Internal ----
+
+    @staticmethod
+    def _contains_cjk(text: str) -> bool:
+        """Check if text contains CJK characters (Chinese/Japanese/Korean).
+        BERT model is English-only, skip it for CJK text."""
+        for ch in text:
+            cp = ord(ch)
+            if (0x4E00 <= cp <= 0x9FFF or    # CJK Unified
+                0x3400 <= cp <= 0x4DBF or    # CJK Extension A
+                0x20000 <= cp <= 0x2A6DF or  # CJK Extension B
+                0x3040 <= cp <= 0x309F or    # Hiragana
+                0x30A0 <= cp <= 0x30FF or    # Katakana
+                0xAC00 <= cp <= 0xD7AF):     # Hangul
+                return True
+        return False
 
     def _regex_injection_threats(self, text: str) -> list[str]:
         """Run regex injection patterns against text."""
