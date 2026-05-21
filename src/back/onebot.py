@@ -285,6 +285,14 @@ class OneBotClient:
             if not text:
                 return
 
+            # Greeting triggers — ignore, same as Telegram /start
+            if text in ("/start", "开始", "/help", "/menu", "/status"):
+                await self.send_private_msg(
+                    user_id,
+                    f"嗨～我是{ASSISTANT_NAME}！有什么可以帮你的吗？(๑•̀ㅂ•́)و✧",
+                )
+                return
+
             # Security: block dangerous messages
             from security import block_message, sanitize_message, is_admin as check_admin
             blocked, reason = block_message(text)
