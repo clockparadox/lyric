@@ -15,6 +15,7 @@ src/back/models/blocker/model/
 
 # Runtime artifacts
 logs/
+memory/
 *.db
 *.db-shm
 *.db-wal
