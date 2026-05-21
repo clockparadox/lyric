@@ -41,6 +41,8 @@ fi
 # Optional frontends
 QQ_PID=""
 ONEBOT_PID=""
+NAPCAT_PID=""
+USE_ONEBOT=false
 for arg in "$@"; do
     case "$arg" in
         --qq)
@@ -49,12 +51,43 @@ for arg in "$@"; do
             echo "QQ Bot PID: $QQ_PID"
             ;;
         --onebot)
-            "$PYTHON" "$BACK_DIR/onebot.py" &
-            ONEBOT_PID=$!
-            echo "OneBot PID: $ONEBOT_PID"
+            USE_ONEBOT=true
             ;;
     esac
 done
+
+# NapCat auto-start for --onebot mode
+if [ "$USE_ONEBOT" = true ]; then
+    ONEBOT_WS_URL="${ONEBOT_WS_URL:-ws://127.0.0.1:3001}"
+    ws_host=$(echo "$ONEBOT_WS_URL" | sed 's|ws://||;s|/.*||')
+    ws_port=$(echo "$ws_host" | cut -d: -f2)
+    ws_host=$(echo "$ws_host" | cut -d: -f1)
+    ws_port="${ws_port:-3001}"
+
+    if timeout 2 bash -c "echo > /dev/tcp/$ws_host/$ws_port" 2>/dev/null; then
+        echo "NapCat WebSocket already running at $ws_host:$ws_port"
+    elif [ -n "${NAP_CAT_CMD:-}" ]; then
+        echo "Starting NapCat..."
+        eval "$NAP_CAT_CMD" &
+        NAPCAT_PID=$!
+        echo "NapCat PID: $NAPCAT_PID"
+        echo "Waiting for NapCat WebSocket ($ws_host:$ws_port)..."
+        for i in $(seq 1 15); do
+            if timeout 2 bash -c "echo > /dev/tcp/$ws_host/$ws_port" 2>/dev/null; then
+                echo "NapCat WebSocket ready"
+                break
+            fi
+            sleep 2
+        done
+    else
+        echo "Warning: NAP_CAT_CMD not set — start NapCat manually before OneBot can connect"
+        echo "  e.g. xvfb-run -a /home/user/Napcat/opt/QQ/qq --no-sandbox &"
+    fi
+
+    "$PYTHON" "$BACK_DIR/onebot.py" &
+    ONEBOT_PID=$!
+    echo "OneBot PID: $ONEBOT_PID"
+fi
 
 cleanup() {
     echo "Shutting down..."
