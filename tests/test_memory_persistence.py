@@ -27,8 +27,8 @@ sys.modules["markitdown._markitdown"] = MagicMock()
 def reset_globals():
     from global_var import global_var
     global_var.recent_conver = []
-    global_var.conver_history_plus = []
-    global_var.today_conver_history_plus = []
+    global_var.conver_history_plus = {}
+    global_var.today_conver_history_plus = {}
     global_var.searchmem = None
     global_var.mcp_client = None
 

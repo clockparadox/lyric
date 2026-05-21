@@ -8,15 +8,23 @@ from sl import save_conver_history
 from mcp_client.client import create_chat_completion
 async def chat_completions_imp(request: ChatCompletionRequest):
     try:
-        global_var.conver_history_plus.append({
+        chat_id = str(request.chat_id) if request.chat_id is not None else "default"
+
+        # Ensure per-chat history lists exist
+        if chat_id not in global_var.conver_history_plus:
+            global_var.conver_history_plus[chat_id] = []
+        if chat_id not in global_var.today_conver_history_plus:
+            global_var.today_conver_history_plus[chat_id] = []
+
+        global_var.conver_history_plus[chat_id].append({
                         "role": "user", "content": request.messages[-1].content
                     })
-        global_var.today_conver_history_plus.append({
+        global_var.today_conver_history_plus[chat_id].append({
                         "role": "user", "content": request.messages[-1].content
                     })
         presend:ChatCompletionRequest =ChatCompletionRequest (
             model=request.model,
-            messages = global_var.conver_history_plus,
+            messages = global_var.conver_history_plus[chat_id],
             temperature=request.temperature,
             top_p=request.top_p,
             n=request.n,

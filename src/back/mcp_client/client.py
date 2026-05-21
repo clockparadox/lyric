@@ -399,6 +399,19 @@ class MCPClientAPI:
         return filter_tools(self.available_tools, is_admin)
 
     async def process_chat_completion(self, request: ChatCompletionRequest) -> ChatCompletionResponse:
+        chat_id = str(request.chat_id) if request.chat_id is not None else "default"
+
+        # Ensure per-chat history exists
+        if chat_id not in global_var.conver_history_plus:
+            global_var.conver_history_plus[chat_id] = []
+        if chat_id not in global_var.today_conver_history_plus:
+            global_var.today_conver_history_plus[chat_id] = []
+
+        def _append_history(msg: dict):
+            """Append a message to both histories for the current chat."""
+            global_var.conver_history_plus[chat_id].append(msg)
+            global_var.today_conver_history_plus[chat_id].append(msg)
+
         openai_messages = self._convert_to_openai_messages(request.messages, is_admin=request.is_admin)
         # print(openai_messages)
         final_response = ""
@@ -455,8 +468,7 @@ class MCPClientAPI:
                     assistant_msg["tool_calls"] = tool_calls
                 
                 temp_messages.append(assistant_msg)
-                global_var.conver_history_plus.append(assistant_msg)
-                global_var.today_conver_history_plus.append(assistant_msg)
+                _append_history(assistant_msg)
 
                 for tool_call in message.tool_calls:
                     try:
@@ -480,12 +492,7 @@ class MCPClientAPI:
                                 "tool_call_id": tool_call.id,
                                 "content": error_msg
                             })
-                            global_var.conver_history_plus.append({
-                                "role": "tool",
-                                "tool_call_id": tool_call.id,
-                                "content": error_msg
-                            })
-                            global_var.today_conver_history_plus.append({
+                            _append_history({
                                 "role": "tool",
                                 "tool_call_id": tool_call.id,
                                 "content": error_msg
@@ -504,15 +511,15 @@ class MCPClientAPI:
                             "tool_call_id": tool_call.id,
                             "content": formatted_content[:4000]
                         })
-                        global_var.conver_history_plus.append({
+                        _append_history({
                             "role": "tool",
                             "tool_call_id": tool_call.id,
                             "content": formatted_content[:4000]
                         })
-                        global_var.today_conver_history_plus.append({
+                        _append_history({
                             "role": "tool",
                             "tool_call_id": tool_call.id,
-                            "content": formatted_content[:4000]
+                            "content": error_msg
                         })
                         # if tool_call.function.name == "opencode__opencode_run":
                         #     url = os.getenv("SAVE_URL", "http://127.0.0.1:8080") + "/slots/0?action=restore"
@@ -539,12 +546,7 @@ class MCPClientAPI:
                             "tool_call_id": tool_call.id,
                             "content": error_msg
                         })
-                        global_var.conver_history_plus.append({
-                            "role": "tool",
-                            "tool_call_id": tool_call.id,
-                            "content": error_msg
-                        })
-                        global_var.today_conver_history_plus.append({
+                        _append_history({
                             "role": "tool",
                             "tool_call_id": tool_call.id,
                             "content": error_msg
@@ -565,12 +567,7 @@ class MCPClientAPI:
                             "tool_call_id": tool_call.id,
                             "content": error_msg
                         })
-                        global_var.conver_history_plus.append({
-                            "role": "tool",
-                            "tool_call_id": tool_call.id,
-                            "content": error_msg
-                        })
-                        global_var.today_conver_history_plus.append({
+                        _append_history({
                             "role": "tool",
                             "tool_call_id": tool_call.id,
                             "content": error_msg
@@ -582,8 +579,7 @@ class MCPClientAPI:
                 if hasattr(message, 'reasoning_content') and message.reasoning_content:
                     final_msg["reasoning_content"] = message.reasoning_content
                 temp_messages.append(final_msg)
-                global_var.conver_history_plus.append(final_msg)
-                global_var.today_conver_history_plus.append(final_msg)
+                _append_history(final_msg)
                 # print(temp_messages)
                 # print(global_var.conver_history_plus)
                 # print(global_var.today_conver_history_plus)
