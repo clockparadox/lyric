@@ -113,16 +113,17 @@ Set `TELEGRAM_BASE_URL=https://your-domain.com` in `.env`.
 ### 6b. Run
 
 ```bash
-# Option A: Quick start (Telegram only)
-./run.sh <username>
+# Recommended: one-click launcher (detects NapCat, starts everything)
+./start.sh
 
-# Option B: Quick start with QQ bot
-./run.sh <username> --qq
+# Quick start (Telegram only starts if TELEGRAM_BOT_TOKEN is set)
+./run.sh <username> src/back/mcp_client/config.json [--onebot|--qq]
 
-# Option C: Manual
+# Manual
 uv run python src/back/main.py <username> src/back/mcp_client/config.json &
-uv run python src/back/telebot.py &
-uv run python src/back/qqbot.py &    # optional
+uv run python src/back/telebot.py &       # optional, requires TELEGRAM_BOT_TOKEN
+uv run python src/back/onebot.py &        # optional, requires ONEBOT_ACCESS_TOKEN
+```
 ```
 
 ## Environment Variables Quick Reference

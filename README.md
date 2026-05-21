@@ -511,17 +511,17 @@ Each server's tools are automatically namespaced as `<server_name>__<tool_name>`
 ### Quick Start
 
 ```bash
-# Telegram bot only
-./run.sh [username] [mcp_config.json]
+# Telegram + OneBot (recommended)
+./start.sh
 
-# Telegram + QQ bot (official)
-./run.sh [username] [mcp_config.json] --qq
-
-# Telegram + OneBot (personal QQ account)
-./run.sh [username] [mcp_config.json] --onebot
+# Or use the simpler launcher (Telegram only starts if TELEGRAM_BOT_TOKEN is set):
+./run.sh [username] [mcp_config.json] [--onebot|--qq]
 ```
 
-This launches the FastAPI server, Telegram bot, and optionally a QQ frontend. The username argument becomes the bot's recognized owner in conversation.
+Example:
+```bash
+./run.sh lyric src/back/mcp_client/config.json --onebot
+``` The username argument becomes the bot's recognized owner in conversation.
 
 ### Manual Start
 
@@ -529,6 +529,19 @@ Start the API server:
 
 ```bash
 uv run python src/back/main.py <username> src/back/mcp_client/config.json
+```
+
+In separate terminals, start your bot frontend(s):
+
+```bash
+# Telegram bot (auto-skipped if TELEGRAM_BOT_TOKEN not set)
+uv run python src/back/telebot.py
+
+# QQ bot (official API)
+uv run python src/back/qqbot.py
+
+# OneBot (personal QQ account)
+uv run python src/back/onebot.py
 ```
 
 In separate terminals, start your bot frontend(s):

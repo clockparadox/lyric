@@ -495,17 +495,17 @@ cp src/back/.env.example src/back/.env
 ### 快速启动
 
 ```bash
-# 仅 Telegram 机器人
-./run.sh [用户名] [mcp_config.json]
+# 推荐：一键启动（含 NapCat 检测）
+./start.sh
 
-# Telegram + QQ 机器人（官方）
-./run.sh [用户名] [mcp_config.json] --qq
-
-# Telegram + OneBot（个人 QQ 账号）
-./run.sh [用户名] [mcp_config.json] --onebot
+# 或使用简化启动器（Telegram 仅在 TELEGRAM_BOT_TOKEN 已设置时启动）：
+./run.sh [用户名] [mcp_config.json] [--onebot|--qq]
 ```
 
-该脚本同时启动 FastAPI 服务器、Telegram 机器人，可选启动 QQ 前端。username 参数将成为对话中机器人的主人名。
+示例：
+```bash
+./run.sh lyric src/back/mcp_client/config.json --onebot
+```username 参数将成为对话中机器人的主人名。
 
 ### 手动启动
 
