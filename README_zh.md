@@ -267,6 +267,49 @@ uv run python src/back/onebot.py
 ./run.sh lyric --onebot
 ```
 
+### 7. 提示词注入检测模型（强烈推荐）
+
+使用 [ProtectAI 的 DeBERTa-v3 提示词注入检测器](https://huggingface.co/protectai/deberta-v3-base-prompt-injection-v2) — 99.93% F1，527k+ 下载量，行业标准。未安装时自动回退到正则匹配。
+
+**下载：**
+
+```bash
+# 从 HuggingFace 下载（需翻墙）：
+pip install huggingface_hub
+python3 -c "
+from huggingface_hub import snapshot_download
+snapshot_download(
+    'protectai/deberta-v3-base-prompt-injection-v2',
+    local_dir='src/back/models/blocker/model/',
+    ignore_patterns=['*.msgpack','*.h5','*.ot','onnx/*'],
+)
+"
+
+# 国内使用 hf-mirror 镜像：
+mkdir -p src/back/models/blocker/model
+cd src/back/models/blocker/model
+curl -o config.json          https://hf-mirror.com/protectai/deberta-v3-base-prompt-injection-v2/resolve/main/config.json
+curl -o model.safetensors    https://hf-mirror.com/protectai/deberta-v3-base-prompt-injection-v2/resolve/main/model.safetensors
+curl -o tokenizer.json       https://hf-mirror.com/protectai/deberta-v3-base-prompt-injection-v2/resolve/main/tokenizer.json
+curl -o tokenizer_config.json https://hf-mirror.com/protectai/deberta-v3-base-prompt-injection-v2/resolve/main/tokenizer_config.json
+curl -o special_tokens_map.json https://hf-mirror.com/protectai/deberta-v3-base-prompt-injection-v2/resolve/main/special_tokens_map.json
+curl -o added_tokens.json    https://hf-mirror.com/protectai/deberta-v3-base-prompt-injection-v2/resolve/main/added_tokens.json
+```
+
+**文件位置：**
+
+```
+src/back/models/blocker/model/
+├── added_tokens.json
+├── config.json
+├── model.safetensors       (~704 MB)
+├── special_tokens_map.json
+├── tokenizer.json
+└── tokenizer_config.json
+```
+
+启动时自动检测，文件缺失则自动回退到正则匹配。
+
 ## 转发与路由机制
 
 系统采用**三层转发架构**：

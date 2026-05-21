@@ -283,6 +283,49 @@ uv run python src/back/onebot.py
 ./run.sh lyric --onebot
 ```
 
+### 7. Prompt Injection Detection Model (Highly Recommended)
+
+Uses [ProtectAI's DeBERTa-v3 prompt injection detector](https://huggingface.co/protectai/deberta-v3-base-prompt-injection-v2) — 99.93% F1, industry standard with 527k+ downloads. Falls back to regex patterns if model not installed.
+
+**Download:**
+
+```bash
+# From HuggingFace (if accessible):
+pip install huggingface_hub
+python3 -c "
+from huggingface_hub import snapshot_download
+snapshot_download(
+    'protectai/deberta-v3-base-prompt-injection-v2',
+    local_dir='src/back/models/blocker/model/',
+    ignore_patterns=['*.msgpack','*.h5','*.ot','onnx/*'],
+)
+"
+
+# From mainland China (hf-mirror):
+mkdir -p src/back/models/blocker/model
+cd src/back/models/blocker/model
+curl -o config.json          https://hf-mirror.com/protectai/deberta-v3-base-prompt-injection-v2/resolve/main/config.json
+curl -o model.safetensors    https://hf-mirror.com/protectai/deberta-v3-base-prompt-injection-v2/resolve/main/model.safetensors
+curl -o tokenizer.json       https://hf-mirror.com/protectai/deberta-v3-base-prompt-injection-v2/resolve/main/tokenizer.json
+curl -o tokenizer_config.json https://hf-mirror.com/protectai/deberta-v3-base-prompt-injection-v2/resolve/main/tokenizer_config.json
+curl -o special_tokens_map.json https://hf-mirror.com/protectai/deberta-v3-base-prompt-injection-v2/resolve/main/special_tokens_map.json
+curl -o added_tokens.json    https://hf-mirror.com/protectai/deberta-v3-base-prompt-injection-v2/resolve/main/added_tokens.json
+```
+
+**Placement:**
+
+```
+src/back/models/blocker/model/
+├── added_tokens.json
+├── config.json
+├── model.safetensors       (~704 MB)
+├── special_tokens_map.json
+├── tokenizer.json
+└── tokenizer_config.json
+```
+
+Auto-detected on startup. If files are missing, falls back to regex-based detection automatically.
+
 ## Forwarding & Routing
 
 The system has a **three-layer forwarding architecture**:
