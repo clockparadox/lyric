@@ -341,6 +341,7 @@ class OneBotClient:
             message_raw = event.get("message", "")
             if self.bot_qq and f"qq={self.bot_qq}" in message_raw:
                 is_at_bot = True
+            logger.info(f"Group [{group_id}] msg: bot_qq={self.bot_qq}, raw_msg={message_raw[:150]}, is_at={is_at_bot}, group_only={ONEBOT_GROUP_ONLY_AT}")
 
             # If group_only_at mode and bot is not explicitly @mentioned, skip
             if ONEBOT_GROUP_ONLY_AT and not is_at_bot:
