@@ -31,6 +31,6 @@ class ChatCompletionRequest(BaseModel):
     presence_penalty: Optional[float] = 0
     frequency_penalty: Optional[float] = 0
     user: Optional[str] = None
-    chat_id: Optional[int] = None
+    chat_id: Optional[Union[int, str]] = None
     is_admin: Optional[bool] = False
     user_id: Optional[str] = None
