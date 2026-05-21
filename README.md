@@ -1,6 +1,6 @@
 # Lyric
 
-AI-powered Telegram chatbot with knowledge graph memory and extensible MCP tool framework. The bot persona is an electric-gaming girl named Lyric — expressive, casual, and emotionally present.
+AI-powered Telegram chatbot with knowledge graph memory and extensible MCP tool framework.
 
 ## Architecture Overview
 
