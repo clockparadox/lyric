@@ -101,7 +101,7 @@ class MCPClientAPI:
         self.servers: Dict[str, ServerInfo] = {}
         self.exit_stack = AsyncExitStack()
         self.openai_client = AsyncOpenAI(
-            base_url=os.getenv("DECIDER_BASE_URL"),
+            base_url=os.getenv("DECIDER_BASE_URL", "").rstrip("/").removesuffix("/chat/completions"),
             api_key=os.getenv("DECIDER_API_KEY"),
         )
         self.available_tools: List[Dict] = []

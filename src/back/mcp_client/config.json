@@ -1,11 +1,10 @@
 {
     "mcpServers": {
-
         "weather": {
             "command": "uv",
             "args": [
                 "--directory",
-                "./mcp_server/weather",
+                "./src/back/mcp_server/weather",
                 "run",
                 "main.py"
             ]
@@ -14,20 +13,20 @@
             "command": "uv",
             "args": [
                 "run",
-                "./mcp_server/HA/main.py"
+                "./src/back/mcp_server/HA/main.py"
             ]
         },
         "query": {
             "command": "uv",
             "args": [
                 "run",
-                "./mcp_server/query/main.py"
+                "./src/back/mcp_server/query/main.py"
             ]
         },
         "opencode": {
             "command": "python3",
             "args": [
-                "./mcp_server/opencode/main.py"
+                "./src/back/mcp_server/opencode/main.py"
             ]
         },
         "web-search": {
@@ -38,11 +37,10 @@
             "command": "uv",
             "args": [
                 "--directory",
-                "./mcp_server/skills",
+                "./src/back/mcp_server/skills",
                 "run",
                 "main.py"
             ]
         }
-
     }
 }
