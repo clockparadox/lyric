@@ -20,7 +20,7 @@ err()  { echo -e "${RED}[error]${NC} $1"; }
 cleanup() {
     echo ""
     log "Shutting down all services..."
-    for pid in $API_PID $BOT_PID $ONEBOT_PID; do
+    for pid in $API_PID $BOT_PID; do
         if [ -n "${pid:-}" ] && kill -0 "$pid" 2>/dev/null; then
             kill "$pid" 2>/dev/null || true
         fi
@@ -144,16 +144,10 @@ fi
 
 # ====== Step 4: Start OneBot ======
 
-if [ "$USE_ONEBOT" = "true" ] && [ -n "${ONEBOT_ACCESS_TOKEN:-}" ]; then
-    log "Starting OneBot client..."
-    uv run python "$BACK_DIR/onebot.py" > "$LOG_DIR/onebot.log" 2>&1 &
-    ONEBOT_PID=$!
-    log "OneBot PID: $ONEBOT_PID (logs: $LOG_DIR/onebot.log)"
+if [ "$USE_ONEBOT" = "true" ] && [ -n "${ONEBOT_WS_URL:-}" ]; then
+    log "OneBot running in-process (status callbacks enabled)"
 elif [ "$USE_ONEBOT" = "true" ]; then
-    ONEBOT_PID=""
-    warn "OneBot skipped (ONEBOT_ACCESS_TOKEN not set)"
-else
-    ONEBOT_PID=""
+    warn "OneBot skipped (ONEBOT_WS_URL not set)"
 fi
 
 # ====== Status ======
@@ -166,7 +160,7 @@ echo ""
 echo "  API:        ${API_URL:-http://127.0.0.1:8000}"
 echo "  BERT model: $(uv run python -c "import sys;sys.path.insert(0,'$BACK_DIR');from models.blocker import get_blocker;print('active' if get_blocker().using_bert else 'inactive')" 2>/dev/null || echo '?')"
 echo "  Telegram:   $([ -n "${BOT_PID:-}" ] && echo 'running' || echo 'stopped')"
-echo "  OneBot:     $([ -n "${ONEBOT_PID:-}" ] && echo 'running' || echo 'stopped')"
+echo "  OneBot:     $([ -n "${ONEBOT_WS_URL:-}" ] && echo 'in-process' || echo 'stopped')"
 echo "  Logs:       $LOG_DIR/"
 echo ""
 echo "  Press Ctrl+C to stop all services."

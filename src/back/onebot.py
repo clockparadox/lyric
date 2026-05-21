@@ -486,5 +486,54 @@ async def main():
         await client.stop()
 
 
-if __name__ == "__main__":
+# === In-process mode: run OneBot inside the API server ===
+
+_onebot_client: Optional["OneBotClient"] = None
+
+
+async def _onebot_status_callback(chat_id: str, text: str):
+    """Send status to QQ via OneBot. Registered in global_var."""
+    client = _onebot_client
+    if not client:
+        return
+    try:
+        if chat_id.startswith("onebot_group_"):
+            group_id = int(chat_id.replace("onebot_group_", ""))
+            await client.send_group_msg(group_id, text)
+        elif chat_id.startswith("onebot_private_"):
+            user_id = int(chat_id.replace("onebot_private_", ""))
+            await client.send_private_msg(user_id, text)
+    except (ValueError, Exception):
+        pass
+
+
+async def start_in_process():
+    """Start OneBot client inside the API process event loop."""
+    global _onebot_client
+    if _onebot_client is not None:
+        return
+    if not ONEBOT_WS_URL:
+        logger.info("OneBot: ONEBOT_WS_URL not set, skipping in-process start")
+        return
+
+    if not HAS_WEBSOCKETS:
+        logger.warning("OneBot: websockets not installed, skipping")
+        return
+
+    _onebot_client = OneBotClient()
+    import asyncio as _asyncio
+    _asyncio.create_task(_onebot_client.run())
+
+    from global_var import global_var
+    global_var.status_callback = _onebot_status_callback
+
+    logger.info("OneBot started in-process (status callback registered)")
+
+
+async def stop_in_process():
+    """Stop the in-process OneBot client."""
+    global _onebot_client
+    if _onebot_client:
+        await _onebot_client.stop()
+        _onebot_client = None
     asyncio.run(main())

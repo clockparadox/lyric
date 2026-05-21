@@ -171,9 +171,13 @@ async def init():
     global_var.mcp_client = MCPClientAPI()
     await init_mcp_client()
 
-    # Register Telegram status callback (no-op if not using Telegram)
+    # Register Telegram status callback (no-op if Telegram not configured)
     from telebot import register_status_callback
     register_status_callback()
+
+    # Start OneBot in-process if configured (enables status callbacks)
+    from onebot import start_in_process
+    await start_in_process()
 
     global_var.conver_history_plus = await load_short_time_mem()
 
@@ -182,6 +186,8 @@ async def init():
 
 
 async def close():
+    from onebot import stop_in_process
+    await stop_in_process()
     await stop_memory_persistence_loop()
     global_var.searchmem.close()
     if global_var.mcp_client:

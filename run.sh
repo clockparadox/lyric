@@ -84,9 +84,11 @@ if [ "$USE_ONEBOT" = true ]; then
         echo "  e.g. xvfb-run -a /home/user/Napcat/opt/QQ/qq --no-sandbox &"
     fi
 
-    "$PYTHON" "$BACK_DIR/onebot.py" &
-    ONEBOT_PID=$!
-    echo "OneBot PID: $ONEBOT_PID"
+    if [ -n "${ONEBOT_WS_URL:-}" ]; then
+        echo "OneBot running in-process (status callbacks enabled)"
+    else
+        echo "Warning: ONEBOT_WS_URL not set — OneBot will not start"
+    fi
 fi
 
 cleanup() {
