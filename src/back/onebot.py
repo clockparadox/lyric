@@ -95,11 +95,18 @@ def chat_with_api(user_message: str, chat_id: str, is_admin: bool = False, user_
                 )
         return result
     except requests.Timeout:
-        logger.error("Chat API timeout")
-        return None
+        logger.error(f"Chat API timeout after {CHAT_API_TIMEOUT}s")
+        return "[请求超时]"
     except requests.RequestException as e:
-        logger.error(f"Chat API error: {e}")
-        return None
+        resp = e.response if hasattr(e, 'response') and e.response is not None else None
+        status = resp.status_code if resp else '?'
+        body = resp.text[:500] if resp else ''
+        logger.error(f"Chat API HTTP {status}: {e}")
+        if body:
+            logger.error(f"  Response body: {body}")
+        # Show the actual error to user for debugging (first 100 chars)
+        detail = body[:100] if body else str(e)[:100]
+        return f"[API错误 {status}] {detail}"
 
 
 # === Utility ===
@@ -296,10 +303,6 @@ class OneBotClient:
             admin = check_admin(str(user_id))
             reply = chat_with_api(text, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
 
-            if reply is None:
-                await self.send_private_msg(user_id, "[请求超时，请稍后重试]")
-                return
-
             await self._send_reply(reply, user_id=user_id)
 
         except Exception:
@@ -366,10 +369,6 @@ class OneBotClient:
             # Pass is_admin flag to the API
             admin = check_admin(str(user_id))
             reply = chat_with_api(full_text, chat_id, is_admin=admin)
-
-            if reply is None:
-                await self.send_group_msg(group_id, "[请求超时，请稍后重试]")
-                return
 
             await self._send_reply(reply, group_id=group_id)
 
