@@ -290,7 +290,7 @@ class OneBotClient:
             blocked, reason = block_message(text)
             if blocked:
                 logger.warning(f"BLOCKED private message from {user_id}: {reason}")
-                await self._reply_c2c(message, user_id, "[该消息因安全原因被拦截]")
+                await self.send_private_msg(user_id, "[该消息因安全原因被拦截]")
                 return
 
             # Sanitize prompt injection
