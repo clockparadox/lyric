@@ -17,10 +17,13 @@ PYTHON="${DIR}/.venv/bin/python"
 USERNAME="${1:-lyric}"
 MCP_CONFIG="${2:-$BACK_DIR/mcp_client/config.json}"
 
-# Source .env for token checks
+# Source .env for token checks (after cmdline so cmdline wins)
 if [ -f "$ENV_FILE" ]; then
     set -a; source "$ENV_FILE"; set +a
 fi
+
+# Command line overrides .env
+USERNAME="${1:-${USERNAME:-lyric}}"
 
 "$PYTHON" "$BACK_DIR/main.py" "$USERNAME" "$MCP_CONFIG" &
 API_PID=$!
