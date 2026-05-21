@@ -352,6 +352,8 @@ class MCPClientAPI:
                 assistant_msg = {"role": "assistant"}
                 if msg.content:
                     assistant_msg["content"] = msg.content
+                if msg.reasoning_content:
+                    assistant_msg["reasoning_content"] = msg.reasoning_content
                 if msg.tool_calls:
                     assistant_msg["tool_calls"] = []
                     for tc in msg.tool_calls or []:
@@ -447,6 +449,8 @@ class MCPClientAPI:
                 assistant_msg = {"role": "assistant"}
                 if assistant_content:
                     assistant_msg["content"] = assistant_content
+                if hasattr(message, 'reasoning_content') and message.reasoning_content:
+                    assistant_msg["reasoning_content"] = message.reasoning_content
                 if tool_calls:
                     assistant_msg["tool_calls"] = tool_calls
                 
@@ -574,18 +578,12 @@ class MCPClientAPI:
                 
                 continue
             else:
-                temp_messages.append({
-                    "role": "assistant",
-                    "content": assistant_content
-                })
-                global_var.conver_history_plus.append({
-                    "role": "assistant",
-                    "content": assistant_content
-                })
-                global_var.today_conver_history_plus.append({
-                    "role": "assistant",
-                    "content": assistant_content
-                })
+                final_msg = {"role": "assistant", "content": assistant_content}
+                if hasattr(message, 'reasoning_content') and message.reasoning_content:
+                    final_msg["reasoning_content"] = message.reasoning_content
+                temp_messages.append(final_msg)
+                global_var.conver_history_plus.append(final_msg)
+                global_var.today_conver_history_plus.append(final_msg)
                 # print(temp_messages)
                 # print(global_var.conver_history_plus)
                 # print(global_var.today_conver_history_plus)

@@ -150,6 +150,8 @@ def get_updates() -> dict:
 
 
 def send_message(chat_id: int, text: str) -> bool:
+    if not TELEGRAM_BOT_TOKEN:
+        return False
     try:
         response = telegram_session.post(
             f"{TELEGRAM_API_URL}/sendMessage",
