@@ -8,3 +8,7 @@ __pycache__/
 /src/back/.env
 *.env
 /node_modules
+
+# Prompt injection detection model (download separately, see README)
+src/back/models/blocker/model/
+!src/back/models/blocker/model/.gitkeep
