@@ -180,40 +180,59 @@ class PromptBlocker:
         """
         Classify whether a message contains a prompt injection attack.
 
-        Returns True if the message should be blocked/reviewed.
+        When BERT is active: uses BERT as primary + regex as safety net.
+        When BERT is absent: uses regex only.
         """
+        dangerous = False
+
         if self._use_bert:
             _, score_dangerous = self._infer(text)
-            return score_dangerous >= _THRESHOLD
+            dangerous = score_dangerous >= _THRESHOLD
 
-        threats = self._regex_injection_threats(text)
-        return len(threats) > 0
+        # Always run regex as a second layer — catches known patterns
+        # that the model might miss (especially cross-lingual edge cases)
+        regex_threats = self._regex_injection_threats(text)
+        if regex_threats:
+            dangerous = True
+
+        return dangerous
 
     def get_threats(self, text: str) -> list[str]:
         """
         Return human-readable threat descriptions.
 
-        With BERT: returns label + confidence if dangerous, empty list if safe.
-        Without BERT: returns regex match descriptions.
+        Combines BERT + regex results when both are available.
         """
+        threats = []
+
         if self._use_bert:
             score_safe, score_dangerous = self._infer(text)
             if score_dangerous >= _THRESHOLD:
-                return [
+                threats.append(
                     f"BERT: dangerous (safe={score_safe:.3f}, dangerous={score_dangerous:.3f})"
-                ]
-            return []
+                )
 
-        return self._regex_injection_threats(text)
+        regex_threats = self._regex_injection_threats(text)
+        threats.extend(regex_threats)
+
+        return threats
 
     def get_score(self, text: str) -> float:
-        """Return a danger score between 0 (safe) and 1 (dangerous)."""
+        """Return a danger score between 0 (safe) and 1 (dangerous).
+
+        Combines BERT score with regex: if regex matches, floor at 0.5.
+        """
+        score = 0.0
+
         if self._use_bert:
             _, score_dangerous = self._infer(text)
-            return score_dangerous
+            score = score_dangerous
 
-        threats = self._regex_injection_threats(text)
-        return 1.0 if threats else 0.0
+        regex_threats = self._regex_injection_threats(text)
+        if regex_threats:
+            score = max(score, 0.6)  # Regex match floors score at 0.6
+
+        return score
 
     def should_block(self, text: str) -> tuple[bool, str]:
         """
