@@ -4,6 +4,7 @@ import sys
 import os
 import uuid
 import time
+import logging
 from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import List, Dict, Any, Optional
@@ -16,8 +17,8 @@ from dotenv import load_dotenv
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from openai import AsyncOpenAI
-from telebot import send_message
 load_dotenv("../.env")
+logger = logging.getLogger(__name__)
 DECIDER_MODEL_NAME = os.environ.get("DECIDER_MODEL_NAME")
 USERNAME = os.environ.get("USERNAME")
 ASSISTANT_NAME = os.environ.get("ASSISTANT_NAME")
@@ -498,10 +499,8 @@ class MCPClientAPI:
                                 "content": error_msg
                             })
                             continue
-                        if tool_call.function.name == "web-search__web_search":
-                            send_message(request.chat_id, f"[{ASSISTANT_NAME}正在查资料]")
                         if tool_call.function.name == "query__query_graph": 
-                            send_message(request.chat_id, f"[{ASSISTANT_NAME}正在回忆]")
+                            logger.info(f"[{ASSISTANT_NAME}正在回忆]")
                         result = await self.call_tool(tool_call.function.name, tool_args)
 
                         formatted_content = self._format_tool_result_content(result.content)
