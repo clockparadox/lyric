@@ -336,14 +336,15 @@ class OneBotClient:
 
             text = _extract_plain_text(raw_message)
 
-            # Check if bot is @mentioned in CQ code
+            # Check if bot is @mentioned in CQ code (supports both [CQ:at,qq=123] and [CQ:at,qq=123,name=xxx])
             is_at_bot = False
             message_raw = event.get("message", "")
-            if f"[CQ:at,qq={self.bot_qq}]" in message_raw:
+            if self.bot_qq and f"qq={self.bot_qq}" in message_raw:
                 is_at_bot = True
 
             # If group_only_at mode and bot is not explicitly @mentioned, skip
             if ONEBOT_GROUP_ONLY_AT and not is_at_bot:
+                logger.debug(f"Group [{group_id}] message skipped: not @ bot (bot_qq={self.bot_qq})")
                 return
 
             # Skip if it's the bot's own message
@@ -428,6 +429,7 @@ class OneBotClient:
                 # Update bot_qq if we learn it
                 if sub == "connect" and not self.bot_qq:
                     self.bot_qq = str(event.get("self_id", ""))
+                    logger.info(f"OneBot: bot_qq auto-detected as {self.bot_qq}")
 
         elif post_type == "notice":
             # Friend add, group invite, etc. — log but don't auto-reply
