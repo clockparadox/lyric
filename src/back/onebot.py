@@ -314,7 +314,7 @@ class OneBotClient:
                 return
 
             admin = check_admin(str(user_id))
-            reply = chat_with_api(text, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
+            reply = await chat_with_api(text, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
 
             await self._send_reply(reply, user_id=user_id)
 
@@ -381,7 +381,7 @@ class OneBotClient:
 
             # Pass is_admin flag to the API
             admin = check_admin(str(user_id))
-            reply = chat_with_api(full_text, chat_id, is_admin=admin)
+            reply = await chat_with_api(full_text, chat_id, is_admin=admin)
 
             await self._send_reply(reply, group_id=group_id)
 
