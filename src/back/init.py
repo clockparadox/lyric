@@ -171,6 +171,10 @@ async def init():
     global_var.mcp_client = MCPClientAPI()
     await init_mcp_client()
 
+    # Register Telegram status callback (no-op if not using Telegram)
+    from telebot import register_status_callback
+    register_status_callback()
+
     global_var.conver_history_plus = await load_short_time_mem()
 
     await try_persist_memory()

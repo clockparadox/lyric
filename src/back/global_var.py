@@ -8,5 +8,8 @@ class GlobalVar():
         self.today_conver_history_plus: dict[str, list] = {}
         self.searchmem = None
         self.recent_conver = []
+        # Frontend-registered callback for status messages (e.g. "正在回忆")
+        # Signature: async def callback(chat_id: str, text: str) -> None
+        self.status_callback = None
 
 global_var=GlobalVar()

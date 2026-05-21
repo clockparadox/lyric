@@ -166,6 +166,20 @@ def send_message(chat_id: int, text: str) -> bool:
         return False
 
 
+async def _telegram_status_callback(chat_id: str, text: str):
+    """Bridge status messages to Telegram. Called by MCP client during tool execution."""
+    try:
+        send_message(int(chat_id), text)
+    except (ValueError, TypeError):
+        pass  # chat_id not a Telegram integer, skip
+
+
+def register_status_callback():
+    """Register Telegram's send_message as the global status callback."""
+    from global_var import global_var
+    global_var.status_callback = _telegram_status_callback
+
+
 def download_file(file_id: str, file_name: str) -> Optional[str]:
     try:
         response = telegram_session.get(

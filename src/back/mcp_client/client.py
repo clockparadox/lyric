@@ -399,6 +399,15 @@ class MCPClientAPI:
             return None
         return filter_tools(self.available_tools, is_admin)
 
+    @staticmethod
+    async def _notify_status(chat_id: str, text: str):
+        """Send a status message via the frontend-registered callback."""
+        if global_var.status_callback:
+            try:
+                await global_var.status_callback(chat_id, text)
+            except Exception:
+                pass
+
     async def process_chat_completion(self, request: ChatCompletionRequest) -> ChatCompletionResponse:
         chat_id = str(request.chat_id) if request.chat_id is not None else "default"
 
@@ -501,6 +510,7 @@ class MCPClientAPI:
                             continue
                         if tool_call.function.name == "query__query_graph": 
                             logger.info(f"[{ASSISTANT_NAME}正在回忆]")
+                            await self._notify_status(chat_id, f"[{ASSISTANT_NAME}正在回忆]")
                         result = await self.call_tool(tool_call.function.name, tool_args)
 
                         formatted_content = self._format_tool_result_content(result.content)
