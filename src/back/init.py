@@ -7,7 +7,7 @@ from mcp_client.client import MCPClientAPI, init_mcp_client
 from sl import load_short_time_mem
 from memorize import Memorize
 from datetime import datetime, timedelta, timezone
-import sys, os
+import sys, os, re
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -84,8 +84,16 @@ async def try_persist_memory() -> bool:
     if not data.strip():
         return False
 
-    data = data.replace("user", os.getenv("USERNAME", "user"))
-    data = data.replace("assistant", os.getenv("ASSISTANT_NAME", "lyric"))
+    data = re.sub(
+        r'"role"\s*:\s*"user"',
+        f'"role": "{os.getenv("USERNAME", "user")}"',
+        data,
+    )
+    data = re.sub(
+        r'"role"\s*:\s*"assistant"',
+        f'"role": "{os.getenv("ASSISTANT_NAME", "lyric")}"',
+        data,
+    )
 
     mem = Memorize()
     try:
