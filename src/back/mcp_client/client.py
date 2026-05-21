@@ -377,10 +377,18 @@ class MCPClientAPI:
                 content = msg.content or ""
                 if not isinstance(content, str):
                     content = self._format_tool_result_content(content)
-                
+
+                # Skip duplicate tool results (can happen from buggy history)
+                tool_id = msg.tool_call_id or ""
+                if tool_id and any(
+                    m.get("role") == "tool" and m.get("tool_call_id") == tool_id
+                    for m in openai_messages
+                ):
+                    continue
+
                 openai_messages.append({
                     "role": "tool",
-                    "tool_call_id": msg.tool_call_id or "",
+                    "tool_call_id": tool_id,
                     "content": content[:4000]
                 })
             elif msg.role == "function":
@@ -518,16 +526,6 @@ class MCPClientAPI:
                             "role": "tool",
                             "tool_call_id": tool_call.id,
                             "content": formatted_content[:4000]
-                        })
-                        _append_history({
-                            "role": "tool",
-                            "tool_call_id": tool_call.id,
-                            "content": formatted_content[:4000]
-                        })
-                        _append_history({
-                            "role": "tool",
-                            "tool_call_id": tool_call.id,
-                            "content": error_msg
                         })
                         # if tool_call.function.name == "opencode__opencode_run":
                         #     url = os.getenv("SAVE_URL", "http://127.0.0.1:8080") + "/slots/0?action=restore"
