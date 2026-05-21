@@ -142,13 +142,25 @@ def _split_long_message(text: str, max_len: int = 2000) -> list:
     return parts
 
 
-def _extract_plain_text(raw_message: str) -> str:
-    """Extract plain text from a CQ-code message, preserving image placeholders."""
-    # Replace CQ:image with a placeholder so the AI knows an image was sent
-    text = re.sub(r"\[CQ:image,[^\]]*\]", "[图片]", raw_message)
-    # Replace CQ:at with @nickname
+def _extract_plain_text(raw_message) -> str:
+    """Extract plain text from message, handling both CQ string and array formats."""
+    if isinstance(raw_message, list):
+        parts = []
+        for seg in raw_message:
+            if isinstance(seg, dict):
+                seg_type = seg.get("type", "")
+                if seg_type == "text":
+                    parts.append(seg.get("data", {}).get("text", ""))
+                elif seg_type == "image":
+                    parts.append("[图片]")
+                elif seg_type == "at":
+                    qq = seg.get("data", {}).get("qq", "")
+                    parts.append(f"@{qq}")
+        return "".join(parts).strip()
+
+    text = raw_message
+    text = re.sub(r"\[CQ:image,[^\]]*\]", "[图片]", text)
     text = re.sub(r"\[CQ:at,qq=(\d+)[^\]]*\]", r"@\1", text)
-    # Remove other CQ codes
     text = re.sub(r"\[CQ:[^\]]+\]", "", text)
     return text.strip()
 
@@ -336,10 +348,16 @@ class OneBotClient:
 
             text = _extract_plain_text(raw_message)
 
-            # Check if bot is @mentioned in CQ code (supports both [CQ:at,qq=123] and [CQ:at,qq=123,name=xxx])
+            # Check if bot is @mentioned — NapCat sends array format, not CQ string
             is_at_bot = False
             message_raw = event.get("message", "")
-            if self.bot_qq and f"qq={self.bot_qq}" in message_raw:
+            if isinstance(message_raw, list):
+                for seg in message_raw:
+                    if isinstance(seg, dict) and seg.get("type") == "at":
+                        if str(seg.get("data", {}).get("qq", "")) == self.bot_qq:
+                            is_at_bot = True
+                            break
+            elif self.bot_qq and f"qq={self.bot_qq}" in str(message_raw):
                 is_at_bot = True
             logger.info(f"Group [{group_id}] msg: bot_qq={self.bot_qq}, raw_msg={message_raw[:150]}, is_at={is_at_bot}, group_only={ONEBOT_GROUP_ONLY_AT}")
 
