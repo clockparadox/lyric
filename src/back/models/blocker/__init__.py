@@ -1,11 +1,12 @@
 """
 Prompt Injection Blocker — BERT-based classifier with regex fallback.
 
-Model placement:
-  Place a fine-tuned BERT model in models/blocker/model/ with:
-    - config.json        (transformers config)
-    - pytorch_model.bin  (or model.safetensors)
-    - tokenizer files    (vocab.txt, tokenizer.json, etc.)
+Place a fine-tuned BERT model in a subdirectory under models/blocker/model/:
+    model/bert-prompt-injection-model/
+    ├── config.json
+    ├── model.safetensors   (or pytorch_model.bin)
+    ├── tokenizer.json
+    └── tokenizer_config.json
 
 Model output:  0 = safe, 1 = dangerous.
 Threshold:     score >= 0.5 → blocked.
@@ -24,69 +25,114 @@ _MODEL_DIR = os.path.join(os.path.dirname(__file__), "model")
 _THRESHOLD = float(os.getenv("BLOCKER_THRESHOLD", "0.5"))
 
 
+def _find_model_path() -> Optional[str]:
+    """Search model/ for a subdirectory containing config.json."""
+    if not os.path.isdir(_MODEL_DIR):
+        return None
+    for entry in sorted(os.listdir(_MODEL_DIR)):
+        sub = os.path.join(_MODEL_DIR, entry)
+        if os.path.isdir(sub) and os.path.isfile(os.path.join(sub, "config.json")):
+            return sub
+    # Also check model/ directly
+    if os.path.isfile(os.path.join(_MODEL_DIR, "config.json")):
+        return _MODEL_DIR
+    return None
+
+
 class PromptBlocker:
     """
     Unified prompt injection detector.
 
     Priority:
-      1. BERT model (if model files exist in models/blocker/model/)
+      1. BERT model (auto-discovered under models/blocker/model/<subdir>/)
       2. Regex patterns (built-in fallback)
     """
 
     def __init__(self):
         self._model = None
         self._tokenizer = None
+        self._device = None
+        self._max_len = 128
         self._use_bert = False
-        self._loaded = False
+        self._model_path: Optional[str] = None
         self._try_load_bert()
 
     # ---- BERT model loading ----
 
     def _try_load_bert(self):
-        """Attempt to load BERT model. Silently falls back to regex."""
-        required = ["config.json"]
-        if not all(os.path.exists(os.path.join(_MODEL_DIR, f)) for f in required):
-            logger.info("Blocker: no BERT model found, using regex fallback")
+        """Auto-discover and load BERT model. Falls back to regex on any failure."""
+        path = _find_model_path()
+        if not path:
+            logger.info("Blocker: no BERT model found in model/, using regex fallback")
             return
 
-        try:
-            from transformers import AutoTokenizer, AutoModelForSequenceClassification
-            import torch
+        self._model_path = path
 
-            self._tokenizer = AutoTokenizer.from_pretrained(_MODEL_DIR)
-            self._model = AutoModelForSequenceClassification.from_pretrained(_MODEL_DIR)
+        try:
+            import torch
+            from transformers import AutoTokenizer, AutoModelForSequenceClassification
+
+            # AutoTokenizer handles both BertTokenizer and BertTokenizerFast;
+            # tokenizer.json is sufficient, no vocab.txt needed for fast tokenizer.
+            # local_files_only prevents HuggingFace network calls.
+            self._tokenizer = AutoTokenizer.from_pretrained(
+                path, local_files_only=True
+            )
+            self._model = AutoModelForSequenceClassification.from_pretrained(
+                path, local_files_only=True, use_safetensors=True
+            )
+
+            self._device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+            self._model.to(self._device)
             self._model.eval()
 
-            # Warm up with a dummy inference to catch any issues
-            with torch.no_grad():
-                dummy = self._tokenizer("test", return_tensors="pt", truncation=True, max_length=512)
-                self._model(**dummy)
+            # Determine max_length from model config, fall back to 128
+            model_config = getattr(self._model, "config", None)
+            self._max_len = getattr(
+                getattr(model_config, "max_position_embeddings", None),
+                "__int__",
+                lambda: 128,
+            )()
+            if self._max_len is None or self._max_len > 512:
+                self._max_len = 128
+
+            # Warm-up inference to catch issues early
+            self._infer("test")
 
             self._use_bert = True
-            logger.info(f"Blocker: BERT model loaded (threshold={_THRESHOLD})")
+            logger.info(
+                f"Blocker: BERT model loaded from {os.path.basename(path)}"
+                f" (device={self._device}, max_len={self._max_len},"
+                f" threshold={_THRESHOLD})"
+            )
+
         except ImportError:
             logger.info("Blocker: transformers/torch not installed, using regex fallback")
         except Exception as e:
             logger.warning(f"Blocker: failed to load BERT model ({e}), using regex fallback")
+            self._model = None
+            self._tokenizer = None
 
     # ---- BERT inference ----
 
-    def _predict_bert(self, text: str) -> float:
-        """Run BERT inference, return probability of class 1 (dangerous)."""
+    def _infer(self, text: str) -> tuple[float, float]:
+        """Run BERT inference, return (prob_class_0, prob_class_1)."""
         import torch
 
-        try:
-            inputs = self._tokenizer(
-                text, return_tensors="pt", truncation=True, max_length=512
-            )
-            with torch.no_grad():
-                outputs = self._model(**inputs)
-                logits = outputs.logits
-                probs = torch.softmax(logits, dim=-1)
-                return float(probs[0][1].item())  # probability of class 1
-        except Exception as e:
-            logger.error(f"Blocker: BERT inference failed: {e}")
-            return 0.0
+        encoding = self._tokenizer(
+            text,
+            truncation=True,
+            padding="max_length",
+            max_length=self._max_len,
+            return_tensors="pt",
+        )
+        input_ids = encoding["input_ids"].to(self._device)
+        attention_mask = encoding["attention_mask"].to(self._device)
+
+        with torch.no_grad():
+            outputs = self._model(input_ids=input_ids, attention_mask=attention_mask)
+            probs = torch.softmax(outputs.logits, dim=-1)
+            return float(probs[0][0].item()), float(probs[0][1].item())
 
     # ---- Regex fallback ----
 
@@ -137,10 +183,9 @@ class PromptBlocker:
         Returns True if the message should be blocked/reviewed.
         """
         if self._use_bert:
-            score = self._predict_bert(text)
-            return score >= _THRESHOLD
+            _, score_dangerous = self._infer(text)
+            return score_dangerous >= _THRESHOLD
 
-        # Regex fallback: any injection pattern match → dangerous
         threats = self._regex_injection_threats(text)
         return len(threats) > 0
 
@@ -152,9 +197,11 @@ class PromptBlocker:
         Without BERT: returns regex match descriptions.
         """
         if self._use_bert:
-            score = self._predict_bert(text)
-            if score >= _THRESHOLD:
-                return [f"BERT classified as dangerous (confidence: {score:.2f})"]
+            score_safe, score_dangerous = self._infer(text)
+            if score_dangerous >= _THRESHOLD:
+                return [
+                    f"BERT: dangerous (safe={score_safe:.3f}, dangerous={score_dangerous:.3f})"
+                ]
             return []
 
         return self._regex_injection_threats(text)
@@ -162,8 +209,9 @@ class PromptBlocker:
     def get_score(self, text: str) -> float:
         """Return a danger score between 0 (safe) and 1 (dangerous)."""
         if self._use_bert:
-            return self._predict_bert(text)
-        # Regex: 1.0 if any pattern matches, else 0.0
+            _, score_dangerous = self._infer(text)
+            return score_dangerous
+
         threats = self._regex_injection_threats(text)
         return 1.0 if threats else 0.0
 
