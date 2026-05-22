@@ -64,7 +64,8 @@ RATE_LIMIT_INTERVAL = float(os.getenv("ONEBOT_RATE_LIMIT", "0.5"))
 _last_reply_time: dict[str, float] = {}
 
 # === QQ Sticker Mapping ===
-# Maps emotion keywords to QQ face IDs (小黄脸)
+# Place sticker images in STICKER_DIR/<emotion>/ (e.g. stickers/愉悦/1.jpg)
+STICKER_DIR = os.getenv("STICKER_DIR", "")
 _EMOJI_MAP = {
     "愉悦": [14, 27, 85, 101, 144, 176],
     "悲伤": [5, 9, 36, 37, 106],
@@ -74,6 +75,23 @@ _EMOJI_MAP = {
     "恐惧": [110, 111, 178],
     "平静": [23, 74, 75, 78],
 }
+
+
+def _pick_sticker(emotions: list[str]) -> Optional[str]:
+    """Pick a sticker image path matching the emotion. Falls back to QQ face if no images."""
+    if STICKER_DIR and os.path.isdir(STICKER_DIR):
+        import random as _random
+        for emo in emotions:
+            emo_dir = os.path.join(STICKER_DIR, emo.strip())
+            if os.path.isdir(emo_dir):
+                files = [
+                    f for f in os.listdir(emo_dir)
+                    if f.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'))
+                ]
+                if files:
+                    chosen = _random.choice(files)
+                    return os.path.join(emo_dir, chosen)
+    return None
 
 # === Chat API Client ===
 
@@ -428,12 +446,15 @@ class OneBotClient:
         has_photo = "<photo>" in text
         sticker = ""
         if has_photo:
-            import random as _random
-            # Pick emotion from <emo> tag if present, fallback to random
             emo_match = re.search(r"<emo>(.*?)</emo>", text)
             emotions = emo_match.group(1).split(",") if emo_match else ["愉悦"]
-            faces = _EMOJI_MAP.get(emotions[0].strip(), _EMOJI_MAP["愉悦"])
-            sticker = f"[CQ:face,id={_random.choice(faces)}] "
+            img_path = _pick_sticker(emotions)
+            if img_path:
+                sticker = f"[CQ:image,file=file://{img_path}] "
+            else:
+                import random as _random
+                faces = _EMOJI_MAP.get(emotions[0].strip(), _EMOJI_MAP["愉悦"])
+                sticker = f"[CQ:face,id={_random.choice(faces)}] "
 
         text = _clean_display_content(text)
         parts = _split_long_message(text)
