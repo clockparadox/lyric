@@ -588,7 +588,7 @@ class OneBotClient:
         import random as _random
         PROACTIVE_PROMPTS = [
             "有人戳了戳你。看看对方是不是想和你聊点什么，自然地回应吧。",
-            "被戳了一下！对方可能在等你说话，随便聊聊吧。",
+            "被戳了一下！对方可能在等你说话，主动起一个新话题吧。",
             "哎呀被戳了～对方应该是有话想说又不好意思开口，主动打个招呼吧。",
         ]
         prompt = _random.choice(PROACTIVE_PROMPTS)
