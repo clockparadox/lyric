@@ -151,6 +151,36 @@ async def chat_with_api(user_message: str, chat_id: str, is_admin: bool = False,
 
 # === Utility ===
 
+async def _download_and_extract_file(url: str, filename: str) -> Optional[str]:
+    """Download a file from QQ and extract text content using markitdown."""
+    import aiohttp as _aiohttp
+    import tempfile, os as _os
+
+    try:
+        async with _aiohttp.ClientSession() as session:
+            async with session.get(url, timeout=aiohttp.ClientTimeout(total=60)) as resp:
+                if resp.status != 200:
+                    return None
+                data = await resp.read()
+
+        suffix = _os.path.splitext(filename)[1] or ".tmp"
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as f:
+            f.write(data)
+            tmp_path = f.name
+
+        try:
+            from markitdown import MarkItDown
+            md = MarkItDown()
+            result = md.convert(tmp_path)
+            text = result.text_content.strip()
+            logger.info(f"Extracted {len(text)} chars from {filename}")
+            return text
+        finally:
+            _os.unlink(tmp_path)
+    except Exception as e:
+        logger.warning(f"Failed to extract file {filename}: {e}")
+        return None
+
 def _clean_display_content(text: str) -> str:
     """Remove internal XML tags from response for clean display."""
     text = re.sub(r"<emo>[\s\S]*?</emo>", "", text)
@@ -177,27 +207,49 @@ def _split_long_message(text: str, max_len: int = 2000) -> list:
     return parts
 
 
-def _extract_plain_text(raw_message) -> str:
-    """Extract plain text from message, handling both CQ string and array formats."""
-    if isinstance(raw_message, list):
-        parts = []
-        for seg in raw_message:
-            if isinstance(seg, dict):
-                seg_type = seg.get("type", "")
-                if seg_type == "text":
-                    parts.append(seg.get("data", {}).get("text", ""))
-                elif seg_type == "image":
-                    parts.append("[图片]")
-                elif seg_type == "at":
-                    qq = seg.get("data", {}).get("qq", "")
-                    parts.append(f"@{qq}")
-        return "".join(parts).strip()
+def _extract_plain_text(raw_message) -> tuple[str, list[dict] | None]:
+    """
+    Extract plain text from message, handling both CQ string and array formats.
+    Returns (text, files_list) where files_list contains {url, name, size} dicts.
+    """
+    files = []
+    text_parts = []
 
+    if isinstance(raw_message, list):
+        for seg in raw_message:
+            if not isinstance(seg, dict):
+                continue
+            seg_type = seg.get("type", "")
+            if seg_type == "text":
+                text_parts.append(seg.get("data", {}).get("text", ""))
+            elif seg_type == "image":
+                text_parts.append("[图片]")
+            elif seg_type == "at":
+                qq = seg.get("data", {}).get("qq", "")
+                text_parts.append(f"@{qq}")
+            elif seg_type == "file":
+                files.append(seg.get("data", {}))
+                text_parts.append("[文件]")
+        return "".join(text_parts).strip(), (files if files else None)
+
+    # CQ string format
     text = raw_message
+    file_matches = re.findall(r"\[CQ:file,([^\]]*)\]", text)
+    if file_matches:
+        for m in file_matches:
+            data = {}
+            for kv in m.split(","):
+                if "=" in kv:
+                    k, v = kv.split("=", 1)
+                    data[k.strip()] = v.strip()
+            files.append(data)
+        text_parts.append("[文件]")
+    text = re.sub(r"\[CQ:file,[^\]]*\]", "[文件]", text)
     text = re.sub(r"\[CQ:image,[^\]]*\]", "[图片]", text)
     text = re.sub(r"\[CQ:at,qq=(\d+)[^\]]*\]", r"@\1", text)
     text = re.sub(r"\[CQ:[^\]]+\]", "", text)
-    return text.strip()
+    text_parts.append(text)
+    return "".join(text_parts).strip(), (files if files else None)
 
 
 async def _check_rate_limit(chat_key: str) -> bool:
@@ -331,7 +383,20 @@ class OneBotClient:
             if not user_id or not raw_message:
                 return
 
-            text = _extract_plain_text(raw_message)
+            text, files = _extract_plain_text(raw_message)
+            # Process file attachments
+            if files:
+                for f in files:
+                    url = f.get("url", "")
+                    name = f.get("name", f.get("file_name", "file"))
+                    if url:
+                        logger.info(f"Private [{user_id}]: file {name}")
+                        await self.send_private_msg(user_id, f"[正在阅读 {name}...]")
+                        extracted = await _download_and_extract_file(url, name)
+                        if extracted:
+                            text = f"[文件名: {name}]\n{extracted}\n\n{text}" if text else f"[文件名: {name}]\n{extracted}"
+                        else:
+                            text = f"[无法读取文件: {name}] {text}" if text else f"[无法读取文件: {name}]"
             logger.info(f"Private [{user_id}]: {text[:120]}")
 
             if not text:
@@ -381,7 +446,19 @@ class OneBotClient:
             if not group_id or not raw_message:
                 return
 
-            text = _extract_plain_text(raw_message)
+            text, files = _extract_plain_text(raw_message)
+            # Process file attachments
+            if files:
+                for f in files:
+                    url = f.get("url", "")
+                    name = f.get("name", f.get("file_name", "file"))
+                    if url:
+                        await self.send_group_msg(group_id, f"[正在阅读 {name}...]")
+                        extracted = await _download_and_extract_file(url, name)
+                        if extracted:
+                            text = f"[文件名: {name}]\n{extracted}\n\n{text}" if text else f"[文件名: {name}]\n{extracted}"
+                        else:
+                            text = f"[无法读取文件: {name}] {text}" if text else f"[无法读取文件: {name}]"
 
             # Check if bot is @mentioned — NapCat sends array format, not CQ string
             is_at_bot = False
