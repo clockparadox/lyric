@@ -655,6 +655,9 @@ def _pick_sticker(emotions: list[str]) -> Optional[str]:
 
         elif post_type == "notice":
             notice_type = event.get("notice_type", "")
+            logger.info(f"Notice event: type={notice_type}, sub_type={event.get('sub_type')}, "
+                        f"user={event.get('user_id')}, target={event.get('target_id')}, "
+                        f"self={self.bot_qq}")
             if notice_type == "notify" and event.get("sub_type") == "poke":
                 # Poke triggers proactive chat, ignores time restrictions
                 user_id = event.get("user_id") or event.get("operator_id")
