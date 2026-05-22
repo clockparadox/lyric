@@ -95,6 +95,7 @@ def _pick_sticker(emotions: list[str]) -> Optional[str]:
                 files = [f for f in os.listdir(emo_dir)
                          if f.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'))]
                 if not files:
+                    logger.debug(f"Sticker: no image files in {emo_stripped}")
                     continue
                 if len(files) == 1:
                     chosen = files[0]
@@ -103,7 +104,10 @@ def _pick_sticker(emotions: list[str]) -> Optional[str]:
                     candidates = [f for f in files if f != last] or files
                     chosen = _random.choice(candidates)
                 _last_sticker[emo_stripped] = chosen
+                logger.info(f"Sticker: emo={emo_stripped}, picked={chosen}, files={len(files)}")
                 return os.path.join(emo_dir, chosen)
+            logger.debug(f"Sticker: no dir for {emo_stripped}")
+    logger.debug(f"Sticker: STICKER_DIR empty or disabled")
     return None
 
 # === Chat API Client ===
@@ -609,6 +613,7 @@ class OneBotClient:
         if has_photo:
             emo_match = re.search(r"<emo>(.*?)</emo>", text)
             emotions = emo_match.group(1).split(",") if emo_match else ["愉悦"]
+            logger.info(f"Sticker pick: emo_tag={emo_match.group(1) if emo_match else 'none'}, emotions={emotions}")
             img_path = _pick_sticker(emotions)
             if img_path:
                 sticker = f"[CQ:image,file=file://{img_path}] "
