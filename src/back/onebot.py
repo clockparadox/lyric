@@ -613,7 +613,7 @@ class OneBotClient:
         if has_photo:
             emo_match = re.search(r"<emo>(.*?)</emo>", text)
             emotions = emo_match.group(1).split(",") if emo_match else ["愉悦"]
-            logger.info(f"Sticker pick: emo_tag={emo_match.group(1) if emo_match else 'none'}, emotions={emotions}")
+            logger.info(f"Sticker pick: has_photo={has_photo}, text[:100]={text[:100]}, emo_tag={emo_match.group(1) if emo_match else 'none'}, emotions={emotions}")
             img_path = _pick_sticker(emotions)
             if img_path:
                 sticker = f"[CQ:image,file=file://{img_path}] "
