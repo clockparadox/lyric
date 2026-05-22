@@ -15,7 +15,6 @@ from dotenv import load_dotenv
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from markitdown import MarkItDown
-from funasr import AutoModel
 
 load_dotenv()
 
@@ -226,11 +225,14 @@ def execute(file_info: dict, chat_id: str) -> str:
             reply = chat_with_api("文档解析结果：" + execute_result, chat_id)
 
     elif file_info.get("file_type") == "voice":
-        tts_result = model.generate(
-            input=file_info.get("local_path"),
-            batch_size_s=300,
-        )
-        reply = chat_with_api(tts_result[0]["text"], chat_id)
+        if model is None:
+            reply = "[语音识别未启用]"
+        else:
+            tts_result = model.generate(
+                input=file_info.get("local_path"),
+                batch_size_s=300,
+            )
+            reply = chat_with_api(tts_result[0]["text"], chat_id)
 
     elif file_info.get("file_type") == "photo":
         image_uri = encode_local_image(file_info.get("local_path"))
@@ -457,13 +459,18 @@ def main():
         f"Telegram API: {TELEGRAM_BASE_URL} (SSL verify: {TELEGRAM_SSL_VERIFY})"
     )
 
-    model = AutoModel(
-        model="paraformer-zh",
-        vad_model="fsmn-vad",
-        punc_model="ct-punc",
-        device="cuda",
-        disable_update=True,
-    )
+    try:
+        from funasr import AutoModel
+        model = AutoModel(
+            model="paraformer-zh",
+            vad_model="fsmn-vad",
+            punc_model="ct-punc",
+            device="cuda",
+            disable_update=True,
+        )
+    except Exception as e:
+        logger.warning(f"FunASR not available (voice disabled): {e}")
+        model = None
 
     consecutive_failures = 0
     while True:
