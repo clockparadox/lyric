@@ -36,22 +36,34 @@ def _load_vision_model():
 
     try:
         import torch
-        from transformers import AutoModelForVision2Seq, AutoProcessor
+        from transformers import Qwen3VLForConditionalGeneration, AutoProcessor
+    except ImportError:
+        logger.warning("transformers/torch not installed, vision model unavailable")
+        return
 
-        logger.info(f"Loading vision model: {VISION_MODEL_NAME} ...")
+    try:
+        model_path = VISION_MODEL_NAME
+        # Resolve HF cache path for modelscope downloads
+        cache_dir = os.path.expanduser(
+            f"~/.cache/huggingface/hub/models--{model_path.replace('/', '--')}"
+        )
+        if os.path.isdir(cache_dir) and os.path.isfile(os.path.join(cache_dir, "config.json")):
+            model_path = cache_dir
+
+        logger.info(f"Loading vision model: {model_path} ...")
         model_kwargs = {"torch_dtype": torch.float16, "device_map": "auto"}
         if VISION_4BIT:
             from transformers import BitsAndBytesConfig
             model_kwargs["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True)
-        _vision_model = AutoModelForVision2Seq.from_pretrained(
-            VISION_MODEL_NAME, **model_kwargs
+        _vision_model = Qwen3VLForConditionalGeneration.from_pretrained(
+            model_path, **model_kwargs
         )
-        _vision_processor = AutoProcessor.from_pretrained(VISION_MODEL_NAME)
+        _vision_processor = AutoProcessor.from_pretrained(model_path)
         logger.info(f"Vision model loaded on {_vision_model.device}")
-    except ImportError:
-        logger.warning("transformers/torch not available for vision model")
     except Exception as e:
         logger.warning(f"Failed to load vision model: {e}")
+        _vision_model = None
+        _vision_processor = None
 
 
 def describe_image(image_bytes: bytes, prompt: str = "") -> Optional[str]:
