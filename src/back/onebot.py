@@ -631,6 +631,9 @@ def _pick_sticker(emotions: list[str]) -> Optional[str]:
     async def _process_event(self, event: dict):
         """Route event to the appropriate handler."""
         post_type = event.get("post_type")
+        if post_type != "meta_event":
+            logger.info(f"Event: post_type={post_type}, message_type={event.get('message_type')}, "
+                        f"notice_type={event.get('notice_type')}, sub_type={event.get('sub_type')}")
 
         if post_type == "message":
             msg_type = event.get("message_type")
