@@ -19,3 +19,5 @@ memory/
 *.db
 *.db-shm
 *.db-wal
+src/back/stickers/*/
+!src/back/stickers/*/.gitkeep

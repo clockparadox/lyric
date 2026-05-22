@@ -64,8 +64,10 @@ RATE_LIMIT_INTERVAL = float(os.getenv("ONEBOT_RATE_LIMIT", "0.5"))
 _last_reply_time: dict[str, float] = {}
 
 # === QQ Sticker Mapping ===
-# Place sticker images in STICKER_DIR/<emotion>/ (e.g. stickers/愉悦/1.jpg)
-STICKER_DIR = os.getenv("STICKER_DIR", "")
+# Place sticker images in src/back/stickers/<emotion>/
+# Enable with STICKER_ENABLE=true in .env
+STICKER_ENABLE = os.getenv("STICKER_ENABLE", "").lower() == "true"
+STICKER_DIR = os.path.join(os.path.dirname(__file__), "stickers") if STICKER_ENABLE else ""
 _EMOJI_MAP = {
     "愉悦": [14, 27, 85, 101, 144, 176],
     "悲伤": [5, 9, 36, 37, 106],
