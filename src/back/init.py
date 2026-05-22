@@ -179,6 +179,10 @@ async def init():
     from onebot import start_in_process
     await start_in_process()
 
+    # Start proactive chat loop if enabled
+    from proactive import start as start_proactive
+    await start_proactive()
+
     global_var.conver_history_plus = await load_short_time_mem()
 
     await try_persist_memory()
@@ -188,6 +192,8 @@ async def init():
 async def close():
     from onebot import stop_in_process
     await stop_in_process()
+    from proactive import stop as stop_proactive
+    await stop_proactive()
     await stop_memory_persistence_loop()
     global_var.searchmem.close()
     if global_var.mcp_client:

@@ -10,6 +10,11 @@ async def chat_completions_imp(request: ChatCompletionRequest):
     try:
         chat_id = str(request.chat_id) if request.chat_id is not None else "default"
 
+        # Touch proactive timer: real user message resets idle clock
+        if request.user_id and request.user_id != "system":
+            from proactive import touch
+            touch()
+
         # Ensure per-chat history lists exist
         if chat_id not in global_var.conver_history_plus:
             global_var.conver_history_plus[chat_id] = []
