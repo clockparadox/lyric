@@ -536,6 +536,11 @@ class MCPClientAPI:
                             "tool_call_id": tool_call.id,
                             "content": formatted_content[:4000]
                         })
+                        _append_history({
+                            "role": "tool",
+                            "tool_call_id": tool_call.id,
+                            "content": formatted_content[:4000]
+                        })
                         # if tool_call.function.name == "opencode__opencode_run":
                         #     url = os.getenv("SAVE_URL", "http://127.0.0.1:8080") + "/slots/0?action=restore"
             
