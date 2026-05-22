@@ -583,6 +583,19 @@ def _pick_sticker(emotions: list[str]) -> Optional[str]:
         except Exception:
             logger.exception("Error handling group message")
 
+    async def _handle_poke(self, user_id: int):
+        """Handle a poke/nudge — inject proactive trigger, bypassing time restrictions."""
+        import random as _random
+        PROACTIVE_PROMPTS = [
+            "有人戳了戳你。看看对方是不是想和你聊点什么，自然地回应吧。",
+            "被戳了一下！对方可能在等你说话，随便聊聊吧。",
+            "哎呀被戳了～对方应该是有话想说又不好意思开口，主动打个招呼吧。",
+        ]
+        prompt = _random.choice(PROACTIVE_PROMPTS)
+        chat_id = f"onebot_private_{user_id}"
+        await chat_with_api(f"[系统主动对话] {prompt}", chat_id, is_admin=True, user_id="system")
+        await self.send_private_msg(user_id, "[正在思考...]")
+
     async def _send_reply(
         self, text: str, user_id: int = None, group_id: int = None
     ):
@@ -641,8 +654,16 @@ def _pick_sticker(emotions: list[str]) -> Optional[str]:
                     logger.info(f"OneBot: bot_qq auto-detected as {self.bot_qq}")
 
         elif post_type == "notice":
-            # Friend add, group invite, etc. — log but don't auto-reply
-            logger.info(f"Notice: {event.get('notice_type')}")
+            notice_type = event.get("notice_type", "")
+            if notice_type == "notify" and event.get("sub_type") == "poke":
+                # Poke triggers proactive chat, ignores time restrictions
+                user_id = event.get("user_id") or event.get("operator_id")
+                target_id = event.get("target_id")
+                if user_id and str(target_id) == self.bot_qq:
+                    logger.info(f"Poked by {user_id} — triggering proactive chat")
+                    await self._handle_poke(user_id)
+            else:
+                logger.info(f"Notice: {notice_type}")
 
     async def run(self):
         """Main event loop with reconnection."""
