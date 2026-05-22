@@ -328,27 +328,38 @@ Auto-detected on startup. If files are missing, falls back to regex-based detect
 
 ### 8. Vision Model (Optional — for image understanding)
 
-Uses [Qwen2-VL-2B-Instruct](https://huggingface.co/Qwen/Qwen2-VL-2B-Instruct) as local vision model. Requires ~4GB GPU memory.
+Uses [Qwen2.5-VL-3B-Instruct](https://huggingface.co/Qwen/Qwen2.5-VL-3B-Instruct) as local vision model. ~3B params, excellent Chinese image understanding. Requires ~6GB GPU memory (fp16) or ~2GB (4-bit).
 
-**Download:**
+**Download (choose one):**
 
 ```bash
-# Install the model via huggingface-cli (or hf-mirror for mainland China):
-pip install huggingface_hub
-huggingface-cli download Qwen/Qwen2-VL-2B-Instruct --local-dir ~/.cache/huggingface/hub/models--Qwen--Qwen2-VL-2B-Instruct
+# Method 1: Modelscope (recommended for mainland China)
+pip install modelscope
+modelscope download Qwen/Qwen2.5-VL-3B-Instruct \
+  --local_dir ~/.cache/huggingface/hub/models--Qwen--Qwen2.5-VL-3B-Instruct
 
-# Or via hf-mirror:
-HF_ENDPOINT=https://hf-mirror.com huggingface-cli download Qwen/Qwen2-VL-2B-Instruct
+# Method 2: HuggingFace
+huggingface-cli download Qwen/Qwen2.5-VL-3B-Instruct
+
+# Method 3: Manual download (if above fail)
+mkdir -p ~/.cache/huggingface/hub/models--Qwen--Qwen2.5-VL-3B-Instruct
+cd ~/.cache/huggingface/hub/models--Qwen--Qwen2.5-VL-3B-Instruct
+# Download these files from hf-mirror.com/Qwen/Qwen2.5-VL-3B-Instruct/resolve/main/ :
+# config.json, model.safetensors, preprocessor_config.json,
+# tokenizer.json, tokenizer_config.json, vocab.json, merges.txt
 ```
 
 **Memory (8GB GPU):**
 
 | Component | Memory | 
 |-----------|--------|
-| Qwen2-VL-2B (fp16) | ~4 GB |
+| Qwen2.5-VL-3B (fp16) | ~6 GB |
 | DeBERTa blocker | ~0.8 GB |
-| Remaining for Qwen3-Embedding (Ollama) | ~1.2 GB |
-| **Total** | **~6 GB** ✓ |
+| Qwen3-Embedding (Ollama, separate) | ~1.2 GB |
+| **Total (Python process)** | **~6.8 GB** |
+| **Total system** | **~8 GB** ✓ |
+
+For tighter cards, use 4-bit quantization (reduces vision to ~2GB): add `VISION_LOAD_IN_4BIT=true` to `.env`.
 
 **Configuration:**
 

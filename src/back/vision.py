@@ -20,8 +20,9 @@ logger = logging.getLogger(__name__)
 
 MODEL_VISION = os.getenv("MODEL_VISION", "").lower()
 USE_API_VISION = MODEL_VISION == "true"
-VISION_MODEL_NAME = os.getenv("VISION_MODEL_NAME", "Qwen/Qwen2-VL-2B-Instruct")
+VISION_MODEL_NAME = os.getenv("VISION_MODEL_NAME", "Qwen/Qwen2.5-VL-3B-Instruct")
 VISION_MAX_TOKENS = int(os.getenv("VISION_MAX_TOKENS", "256"))
+VISION_4BIT = os.getenv("VISION_LOAD_IN_4BIT", "").lower() == "true"
 
 _vision_model = None
 _vision_processor = None
@@ -38,10 +39,12 @@ def _load_vision_model():
         from transformers import AutoModelForVision2Seq, AutoProcessor
 
         logger.info(f"Loading vision model: {VISION_MODEL_NAME} ...")
+        model_kwargs = {"torch_dtype": torch.float16, "device_map": "auto"}
+        if VISION_4BIT:
+            from transformers import BitsAndBytesConfig
+            model_kwargs["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True)
         _vision_model = AutoModelForVision2Seq.from_pretrained(
-            VISION_MODEL_NAME,
-            torch_dtype=torch.float16,
-            device_map="auto",
+            VISION_MODEL_NAME, **model_kwargs
         )
         _vision_processor = AutoProcessor.from_pretrained(VISION_MODEL_NAME)
         logger.info(f"Vision model loaded on {_vision_model.device}")
