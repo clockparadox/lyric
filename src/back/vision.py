@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 MODEL_VISION = os.getenv("MODEL_VISION", "").lower()
 USE_API_VISION = MODEL_VISION == "true"
-VISION_MODEL_NAME = os.getenv("VISION_MODEL_NAME", "Qwen/Qwen2.5-VL-3B-Instruct")
+VISION_MODEL_NAME = os.getenv("VISION_MODEL_NAME", "Qwen/Qwen3-VL-4B-Instruct-FP8")
 VISION_MAX_TOKENS = int(os.getenv("VISION_MAX_TOKENS", "256"))
 VISION_4BIT = os.getenv("VISION_LOAD_IN_4BIT", "").lower() == "true"
 

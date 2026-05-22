@@ -328,18 +328,18 @@ Auto-detected on startup. If files are missing, falls back to regex-based detect
 
 ### 8. Vision Model (Optional — for image understanding)
 
-Uses [Qwen2.5-VL-3B-Instruct](https://huggingface.co/Qwen/Qwen2.5-VL-3B-Instruct) as local vision model. ~3B params, excellent Chinese image understanding. Requires ~6GB GPU memory (fp16) or ~2GB (4-bit).
+Uses [Qwen3-VL-4B-Instruct-FP8](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-FP8) — 4B params, native FP8 (~4GB). Excellent Chinese image understanding, runs comfortably on 8GB GPU.
 
 **Download (choose one):**
 
 ```bash
 # Method 1: Modelscope (recommended for mainland China)
 pip install modelscope
-modelscope download Qwen/Qwen2.5-VL-3B-Instruct \
-  --local_dir ~/.cache/huggingface/hub/models--Qwen--Qwen2.5-VL-3B-Instruct
+modelscope download Qwen/Qwen3-VL-4B-Instruct-FP8 \
+  --local_dir ~/.cache/huggingface/hub/models--Qwen--Qwen3-VL-4B-Instruct-FP8
 
 # Method 2: HuggingFace
-huggingface-cli download Qwen/Qwen2.5-VL-3B-Instruct
+huggingface-cli download Qwen/Qwen3-VL-4B-Instruct-FP8
 
 # Method 3: Manual download (if above fail)
 mkdir -p ~/.cache/huggingface/hub/models--Qwen--Qwen2.5-VL-3B-Instruct
@@ -353,13 +353,10 @@ cd ~/.cache/huggingface/hub/models--Qwen--Qwen2.5-VL-3B-Instruct
 
 | Component | Memory | 
 |-----------|--------|
-| Qwen2.5-VL-3B (fp16) | ~6 GB |
+| Qwen3-VL-4B (FP8) | ~4 GB |
 | DeBERTa blocker | ~0.8 GB |
-| Qwen3-Embedding (Ollama, separate) | ~1.2 GB |
-| **Total (Python process)** | **~6.8 GB** |
-| **Total system** | **~8 GB** ✓ |
-
-For tighter cards, use 4-bit quantization (reduces vision to ~2GB): add `VISION_LOAD_IN_4BIT=true` to `.env`.
+| Qwen3-Embedding (Ollama) | ~1.2 GB |
+| **Total** | **~6 GB** ✓ |
 
 **Configuration:**
 
