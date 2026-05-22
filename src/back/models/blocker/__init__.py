@@ -82,7 +82,8 @@ class PromptBlocker:
                 path, local_files_only=True, use_safetensors=True
             )
 
-            self._device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+            # Always use CPU for blocker — GPU is reserved for vision model
+            self._device = torch.device("cpu")
             self._model.to(self._device)
             self._model.eval()
 

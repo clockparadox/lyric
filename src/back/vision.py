@@ -22,7 +22,7 @@ MODEL_VISION = os.getenv("MODEL_VISION", "").lower()
 USE_API_VISION = MODEL_VISION == "true"
 VISION_MODEL_NAME = os.getenv("VISION_MODEL_NAME", "Qwen/Qwen3-VL-4B-Instruct-FP8")
 VISION_MAX_TOKENS = int(os.getenv("VISION_MAX_TOKENS", "256"))
-VISION_4BIT = os.getenv("VISION_LOAD_IN_4BIT", "").lower() == "true"
+VISION_4BIT = os.getenv("VISION_LOAD_IN_4BIT", "true").lower() != "false"
 
 _vision_model = None
 _vision_processor = None
@@ -129,6 +129,10 @@ def describe_image(image_bytes: bytes, prompt: str = "") -> Optional[str]:
         output = _vision_processor.batch_decode(
             generated_ids_trimmed, skip_special_tokens=True
         )[0]
+
+        # Free GPU memory — vision model stays loaded for next use
+        del inputs, generated_ids, generated_ids_trimmed
+        torch.cuda.empty_cache()
 
         logger.info(f"Vision: {output[:200]}")
         return f"[图片内容: {output.strip()}]"
