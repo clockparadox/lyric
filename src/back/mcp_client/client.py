@@ -469,6 +469,16 @@ class MCPClientAPI:
             # print(response)
             message = response.choices[0].message
             assistant_content = message.content or ""
+            # Fallback: if content is empty but reasoning_content has the response
+            if not assistant_content and hasattr(message, 'reasoning_content') and message.reasoning_content:
+                rc = message.reasoning_content
+                # Strip "response" prefix that some models prepend
+                if rc.startswith("response"):
+                    rc = rc[len("response"):].strip()
+                # If reasoning contains meaningful text, use it as content
+                if rc and len(rc) > 2:
+                    assistant_content = rc
+                    logger.info(f"Using reasoning_content as fallback: {assistant_content[:100]}")
             # print(assistant_content)
             if assistant_content:
                 final_response = assistant_content
@@ -488,6 +498,8 @@ class MCPClientAPI:
                 assistant_msg = {"role": "assistant"}
                 if assistant_content:
                     assistant_msg["content"] = assistant_content
+                elif not tool_calls:
+                    assistant_msg["content"] = "。"  # prevent empty content
                 if hasattr(message, 'reasoning_content') and message.reasoning_content:
                     assistant_msg["reasoning_content"] = message.reasoning_content
                 if tool_calls:
@@ -595,7 +607,11 @@ class MCPClientAPI:
                 
                 continue
             else:
-                final_msg = {"role": "assistant", "content": assistant_content}
+                final_msg = {"role": "assistant"}
+                if assistant_content:
+                    final_msg["content"] = assistant_content
+                else:
+                    final_msg["content"] = "。"  # prevent empty content causing API errors
                 if hasattr(message, 'reasoning_content') and message.reasoning_content:
                     final_msg["reasoning_content"] = message.reasoning_content
                 temp_messages.append(final_msg)
