@@ -81,6 +81,30 @@ _EMOJI_MAP = {
     "好奇": [1, 2, 74, 266],
 }
 
+_last_sticker: dict[str, str] = {}
+
+
+def _pick_sticker(emotions: list[str]) -> Optional[str]:
+    """Pick a sticker image, avoiding repeats per emotion."""
+    if STICKER_DIR and os.path.isdir(STICKER_DIR):
+        import random as _random
+        for emo in emotions:
+            emo_stripped = emo.strip()
+            emo_dir = os.path.join(STICKER_DIR, emo_stripped)
+            if os.path.isdir(emo_dir):
+                files = [f for f in os.listdir(emo_dir)
+                         if f.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'))]
+                if not files:
+                    continue
+                if len(files) == 1:
+                    chosen = files[0]
+                else:
+                    last = _last_sticker.get(emo_stripped)
+                    candidates = [f for f in files if f != last] or files
+                    chosen = _random.choice(candidates)
+                _last_sticker[emo_stripped] = chosen
+                return os.path.join(emo_dir, chosen)
+    return None
 
 # === Chat API Client ===
 
@@ -302,31 +326,7 @@ class OneBotClient:
             if self.access_token:
                 kwargs["additional_headers"] = {
                     "Authorization": f"Bearer {self.access_token}"
-}
-_last_sticker: dict[str, str] = {}
-
-
-def _pick_sticker(emotions: list[str]) -> Optional[str]:
-    """Pick a sticker image, avoiding repeats per emotion."""
-    if STICKER_DIR and os.path.isdir(STICKER_DIR):
-        import random as _random
-        for emo in emotions:
-            emo_stripped = emo.strip()
-            emo_dir = os.path.join(STICKER_DIR, emo_stripped)
-            if os.path.isdir(emo_dir):
-                files = [f for f in os.listdir(emo_dir)
-                         if f.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'))]
-                if not files:
-                    continue
-                if len(files) == 1:
-                    chosen = files[0]
-                else:
-                    last = _last_sticker.get(emo_stripped)
-                    candidates = [f for f in files if f != last] or files
-                    chosen = _random.choice(candidates)
-                _last_sticker[emo_stripped] = chosen
-                return os.path.join(emo_dir, chosen)
-    return None
+                }
             self._conn = await websockets.connect(self.ws_url, **kwargs)
             logger.info(f"Connected to OneBot @ {self.ws_url}")
             return True
@@ -594,7 +594,7 @@ def _pick_sticker(emotions: list[str]) -> Optional[str]:
         prompt = _random.choice(PROACTIVE_PROMPTS)
         chat_id = f"onebot_private_{user_id}"
         await chat_with_api(f"[系统主动对话] {prompt}", chat_id, is_admin=True, user_id="system")
-        await self.send_private_msg(user_id, "[正在思考...]")
+        await self.send_private_msg(user_id, "[戳...]")
 
     async def _send_reply(
         self, text: str, user_id: int = None, group_id: int = None
@@ -658,11 +658,7 @@ def _pick_sticker(emotions: list[str]) -> Optional[str]:
 
         elif post_type == "notice":
             notice_type = event.get("notice_type", "")
-            logger.info(f"Notice event: type={notice_type}, sub_type={event.get('sub_type')}, "
-                        f"user={event.get('user_id')}, target={event.get('target_id')}, "
-                        f"self={self.bot_qq}")
             if notice_type == "notify" and event.get("sub_type") == "poke":
-                # Poke triggers proactive chat, ignores time restrictions
                 user_id = event.get("user_id") or event.get("operator_id")
                 target_id = event.get("target_id")
                 if user_id and str(target_id) == self.bot_qq:
