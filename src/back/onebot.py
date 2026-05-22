@@ -82,22 +82,6 @@ _EMOJI_MAP = {
 }
 
 
-def _pick_sticker(emotions: list[str]) -> Optional[str]:
-    """Pick a sticker image path matching the emotion. Falls back to QQ face if no images."""
-    if STICKER_DIR and os.path.isdir(STICKER_DIR):
-        import random as _random
-        for emo in emotions:
-            emo_dir = os.path.join(STICKER_DIR, emo.strip())
-            if os.path.isdir(emo_dir):
-                files = [
-                    f for f in os.listdir(emo_dir)
-                    if f.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'))
-                ]
-                if files:
-                    chosen = _random.choice(files)
-                    return os.path.join(emo_dir, chosen)
-    return None
-
 # === Chat API Client ===
 
 chat_session: Optional[aiohttp.ClientSession] = None
@@ -318,7 +302,31 @@ class OneBotClient:
             if self.access_token:
                 kwargs["additional_headers"] = {
                     "Authorization": f"Bearer {self.access_token}"
-                }
+}
+_last_sticker: dict[str, str] = {}
+
+
+def _pick_sticker(emotions: list[str]) -> Optional[str]:
+    """Pick a sticker image, avoiding repeats per emotion."""
+    if STICKER_DIR and os.path.isdir(STICKER_DIR):
+        import random as _random
+        for emo in emotions:
+            emo_stripped = emo.strip()
+            emo_dir = os.path.join(STICKER_DIR, emo_stripped)
+            if os.path.isdir(emo_dir):
+                files = [f for f in os.listdir(emo_dir)
+                         if f.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'))]
+                if not files:
+                    continue
+                if len(files) == 1:
+                    chosen = files[0]
+                else:
+                    last = _last_sticker.get(emo_stripped)
+                    candidates = [f for f in files if f != last] or files
+                    chosen = _random.choice(candidates)
+                _last_sticker[emo_stripped] = chosen
+                return os.path.join(emo_dir, chosen)
+    return None
             self._conn = await websockets.connect(self.ws_url, **kwargs)
             logger.info(f"Connected to OneBot @ {self.ws_url}")
             return True
