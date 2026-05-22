@@ -417,6 +417,9 @@ class OneBotClient:
                     desc = await _download_and_describe_image(url)
                     if desc:
                         text = f"{desc}\n{text}" if text else desc
+                        logger.info(f"Vision result: {desc[:200]}")
+                    else:
+                        logger.warning("Vision returned no description — model not loaded?")
             # Process file attachments
             if files:
                 for f in files:
@@ -496,6 +499,9 @@ class OneBotClient:
                     desc = await _download_and_describe_image(url)
                     if desc:
                         text = f"{desc}\n{text}" if text else desc
+                        logger.info(f"Vision result: {desc[:200]}")
+                    else:
+                        logger.warning("Vision returned no description — model not loaded?")
             # Process file attachments
             if files:
                 for f in files:

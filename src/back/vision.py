@@ -77,7 +77,7 @@ def describe_image(image_bytes: bytes, prompt: str = "") -> Optional[str]:
     try:
         _load_vision_model()
         if _vision_model is None or _vision_processor is None:
-            return "[图片]"
+            return None
 
         from PIL import Image
 
@@ -123,4 +123,4 @@ def describe_image(image_bytes: bytes, prompt: str = "") -> Optional[str]:
 
     except Exception as e:
         logger.warning(f"Vision model inference failed: {e}")
-        return "[图片]"
+        return None
