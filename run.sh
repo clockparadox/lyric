@@ -95,12 +95,29 @@ if [ "$USE_ONEBOT" = true ]; then
 fi
 
 cleanup() {
+    echo ""
     echo "Shutting down..."
-    kill $API_PID 2>/dev/null || true
-    [ -n "${BOT_PID:-}" ] && kill $BOT_PID 2>/dev/null || true
-    [ -n "${QQ_PID:-}" ] && kill $QQ_PID 2>/dev/null || true
-    [ -n "${ONEBOT_PID:-}" ] && kill $ONEBOT_PID 2>/dev/null || true
+    for pid in $API_PID ${BOT_PID:-} ${QQ_PID:-} ${ONEBOT_PID:-}; do
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            kill -TERM "$pid" 2>/dev/null || true
+        fi
+    done
+    # Wait up to 5s for graceful shutdown, then force kill
+    for i in $(seq 1 10); do
+        alive=""
+        for pid in $API_PID ${BOT_PID:-} ${QQ_PID:-} ${ONEBOT_PID:-}; do
+            [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && alive="$alive $pid"
+        done
+        [ -z "$alive" ] && break
+        sleep 0.5
+    done
+    # Force kill any remaining
+    for pid in $API_PID ${BOT_PID:-} ${QQ_PID:-} ${ONEBOT_PID:-}; do
+        [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null || true
+    done
     wait 2>/dev/null || true
+    # Don't kill NapCat — its Electron renderer crashes on SIGTERM
+    echo "All services stopped."
 }
 trap cleanup INT TERM
 

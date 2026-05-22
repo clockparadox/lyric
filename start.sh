@@ -19,13 +19,23 @@ err()  { echo -e "${RED}[error]${NC} $1"; }
 
 cleanup() {
     echo ""
-    log "Shutting down all services..."
+    log "Shutting down..."
     for pid in $API_PID $BOT_PID; do
         if [ -n "${pid:-}" ] && kill -0 "$pid" 2>/dev/null; then
-            kill "$pid" 2>/dev/null || true
+            kill -TERM "$pid" 2>/dev/null || true
         fi
     done
-    # Don't kill NapCat — user may want to keep it running
+    for i in $(seq 1 10); do
+        alive=""
+        for pid in $API_PID $BOT_PID; do
+            [ -n "${pid:-}" ] && kill -0 "$pid" 2>/dev/null && alive="$alive $pid"
+        done
+        [ -z "$alive" ] && break
+        sleep 0.5
+    done
+    for pid in $API_PID $BOT_PID; do
+        [ -n "${pid:-}" ] && kill -9 "$pid" 2>/dev/null || true
+    done
     wait 2>/dev/null || true
     log "All services stopped."
     exit 0
