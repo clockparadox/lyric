@@ -206,12 +206,11 @@ class Memorize:
                 llm=llm,
                 driver=driver,
                 embedder=embedder,
-                # schema={
-                #     "node_types": node_types,
-                #     "relationship_types": relationship_types,
-                #     "patterns": patterns,
-                # },
-                schema="FREE",
+                schema={
+                    "node_types": node_types,
+                    "relationship_types": relationship_types,
+                    "patterns": patterns,
+                },
                 on_error="IGNORE",
                 from_pdf=False,
             )
