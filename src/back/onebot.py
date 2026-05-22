@@ -402,14 +402,16 @@ class OneBotClient:
 
             text, files = _extract_plain_text(raw_message)
             # Process images: download and run vision model
+            img_msg = event.get("message", raw_message)
             image_urls = []
-            if isinstance(raw_message, list):
-                for seg in raw_message:
+            if isinstance(img_msg, list):
+                for seg in img_msg:
                     if isinstance(seg, dict) and seg.get("type") == "image":
                         url = seg.get("data", {}).get("url", "")
                         if url:
                             image_urls.append(url)
             if image_urls:
+                logger.info(f"Found {len(image_urls)} image(s), running vision...")
                 for url in image_urls[:3]:
                     await self.send_private_msg(user_id, "[正在看图...]")
                     desc = await _download_and_describe_image(url)
@@ -479,14 +481,16 @@ class OneBotClient:
 
             text, files = _extract_plain_text(raw_message)
             # Process images: download and run vision model
+            img_msg = event.get("message", raw_message)
             image_urls = []
-            if isinstance(raw_message, list):
-                for seg in raw_message:
+            if isinstance(img_msg, list):
+                for seg in img_msg:
                     if isinstance(seg, dict) and seg.get("type") == "image":
                         url = seg.get("data", {}).get("url", "")
                         if url:
                             image_urls.append(url)
             if image_urls:
+                logger.info(f"Found {len(image_urls)} image(s), running vision...")
                 for url in image_urls[:3]:
                     await self.send_private_msg(user_id, "[正在看图...]")
                     desc = await _download_and_describe_image(url)
