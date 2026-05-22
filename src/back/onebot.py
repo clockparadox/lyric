@@ -63,6 +63,18 @@ ONEBOT_GROUP_ONLY_AT = os.getenv("ONEBOT_GROUP_ONLY_AT", "true").lower() != "fal
 RATE_LIMIT_INTERVAL = float(os.getenv("ONEBOT_RATE_LIMIT", "0.5"))
 _last_reply_time: dict[str, float] = {}
 
+# === QQ Sticker Mapping ===
+# Maps emotion keywords to QQ face IDs (小黄脸)
+_EMOJI_MAP = {
+    "愉悦": [14, 27, 85, 101, 144, 176],
+    "悲伤": [5, 9, 36, 37, 106],
+    "担忧": [53, 54, 107, 109],
+    "愤怒": [4, 12, 267, 268],
+    "惊讶": [0, 96, 123, 175],
+    "恐惧": [110, 111, 178],
+    "平静": [23, 74, 75, 78],
+}
+
 # === Chat API Client ===
 
 chat_session: Optional[aiohttp.ClientSession] = None
@@ -412,14 +424,26 @@ class OneBotClient:
         self, text: str, user_id: int = None, group_id: int = None
     ):
         """Send reply, splitting long messages and enforcing rate limits."""
+        # Check for <photo> tag before cleaning — if present, send a sticker
+        has_photo = "<photo>" in text
+        sticker = ""
+        if has_photo:
+            import random as _random
+            # Pick emotion from <emo> tag if present, fallback to random
+            emo_match = re.search(r"<emo>(.*?)</emo>", text)
+            emotions = emo_match.group(1).split(",") if emo_match else ["愉悦"]
+            faces = _EMOJI_MAP.get(emotions[0].strip(), _EMOJI_MAP["愉悦"])
+            sticker = f"[CQ:face,id={_random.choice(faces)}] "
+
         text = _clean_display_content(text)
         parts = _split_long_message(text)
 
         for i, part in enumerate(parts):
+            msg = sticker + part if i == 0 else part
             if group_id:
-                await self.send_group_msg(group_id, part)
+                await self.send_group_msg(group_id, msg)
             elif user_id:
-                await self.send_private_msg(user_id, part)
+                await self.send_private_msg(user_id, msg)
             if len(parts) > 1:
                 await asyncio.sleep(0.7)
 
