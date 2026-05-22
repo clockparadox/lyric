@@ -96,11 +96,7 @@ class Memorize:
                 llm=llm,
                 driver=driver,
                 embedder=embedder,
-                schema={
-                    "node_types": node_types,
-                    "relationship_types": relationship_types,
-                    "patterns": patterns,
-                },
+                schema="FREE",
                 on_error="IGNORE",
                 from_pdf=False,
             )
@@ -109,6 +105,10 @@ class Memorize:
                 text = f.read()
                 text = text.replace("user", USERNAME)
                 text = text.replace("assistant", ASSISTANT_NAME)
+                text += (
+                    "\n\n【时间提取要求】请同时提取事件时间，建立关系链：\n"
+                    "(Event)-[:HAPPENS_ON]->(Day-Month-Year)-[:BELONGS_TO]->(Month_Year)-[:BELONGS_TO]->(Year)"
+                )
 
             await kg_builder.run_async(text=text)
             return {"status": "success"}
@@ -124,6 +124,15 @@ class Memorize:
         try:
             text = text.replace("user", USERNAME)
             text = text.replace("assistant", ASSISTANT_NAME)
+
+            # Instruct FREE-schema LLM to extract time hierarchy
+            time_instruction = (
+                "\n\n【时间提取要求】请从以上对话中提取事件发生的时间，并建立以下关系链：\n"
+                "(Event)-[:HAPPENS_ON]->(Day-Month-Year)-[:BELONGS_TO]->(Month_Year)-[:BELONGS_TO]->(Year)\n"
+                "Day-Month-Year格式如'2026-05-22', Month_Year格式如'2026-05', Year格式如'2026'。\n"
+                "每个事件都必须关联到具体日期。"
+            )
+            text = text + time_instruction
             driver = GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USERNAME, NEO4J_PASSWORD),encrypted=False)
             
             node_types = [
@@ -206,11 +215,7 @@ class Memorize:
                 llm=llm,
                 driver=driver,
                 embedder=embedder,
-                schema={
-                    "node_types": node_types,
-                    "relationship_types": relationship_types,
-                    "patterns": patterns,
-                },
+                schema="FREE",
                 on_error="IGNORE",
                 from_pdf=False,
             )
