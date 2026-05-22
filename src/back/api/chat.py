@@ -49,8 +49,9 @@ async def chat_completions_imp(request: ChatCompletionRequest):
         await save_conver_history()
         emo, content_rm_mem_emo = Extractor()._extract_emo_from_content(decider_response_content)
         think, content_clean = Extractor()._extract_think_from_content(content_rm_mem_emo)
-        # if Extractor()._extract_photo_from_content(content_clean):
-            
+        # If AI requested a sticker, pass the emo tag back so frontend can pick the right one
+        if "<photo>" in decider_response_content and emo:
+            content_clean = f"<emo>{emo}</emo><photo>{content_clean}"
         if think:   
             global_var.inf += think + "\n"
         return content_clean
