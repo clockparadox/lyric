@@ -151,6 +151,23 @@ async def chat_with_api(user_message: str, chat_id: str, is_admin: bool = False,
 
 # === Utility ===
 
+async def _download_and_describe_image(url: str) -> Optional[str]:
+    """Download an image from QQ URL and run vision model on it."""
+    try:
+        timeout = aiohttp.ClientTimeout(total=30)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(url) as resp:
+                if resp.status != 200:
+                    return None
+                data = await resp.read()
+
+        from vision import describe_image
+        return describe_image(data)
+    except Exception as e:
+        logger.warning(f"Image download/vision failed: {e}")
+        return None
+
+
 async def _download_and_extract_file(url: str, filename: str) -> Optional[str]:
     """Download a file from QQ and extract text content using markitdown."""
     import aiohttp as _aiohttp
@@ -384,6 +401,20 @@ class OneBotClient:
                 return
 
             text, files = _extract_plain_text(raw_message)
+            # Process images: download and run vision model
+            image_urls = []
+            if isinstance(raw_message, list):
+                for seg in raw_message:
+                    if isinstance(seg, dict) and seg.get("type") == "image":
+                        url = seg.get("data", {}).get("url", "")
+                        if url:
+                            image_urls.append(url)
+            if image_urls:
+                for url in image_urls[:3]:
+                    await self.send_private_msg(user_id, "[正在看图...]")
+                    desc = await _download_and_describe_image(url)
+                    if desc:
+                        text = f"{desc}\n{text}" if text else desc
             # Process file attachments
             if files:
                 for f in files:
@@ -447,6 +478,20 @@ class OneBotClient:
                 return
 
             text, files = _extract_plain_text(raw_message)
+            # Process images: download and run vision model
+            image_urls = []
+            if isinstance(raw_message, list):
+                for seg in raw_message:
+                    if isinstance(seg, dict) and seg.get("type") == "image":
+                        url = seg.get("data", {}).get("url", "")
+                        if url:
+                            image_urls.append(url)
+            if image_urls:
+                for url in image_urls[:3]:
+                    await self.send_private_msg(user_id, "[正在看图...]")
+                    desc = await _download_and_describe_image(url)
+                    if desc:
+                        text = f"{desc}\n{text}" if text else desc
             # Process file attachments
             if files:
                 for f in files:

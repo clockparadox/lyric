@@ -326,6 +326,38 @@ src/back/models/blocker/model/
 
 Auto-detected on startup. If files are missing, falls back to regex-based detection automatically.
 
+### 8. Vision Model (Optional — for image understanding)
+
+Uses [Qwen2-VL-2B-Instruct](https://huggingface.co/Qwen/Qwen2-VL-2B-Instruct) as local vision model. Requires ~4GB GPU memory.
+
+**Download:**
+
+```bash
+# Install the model via huggingface-cli (or hf-mirror for mainland China):
+pip install huggingface_hub
+huggingface-cli download Qwen/Qwen2-VL-2B-Instruct --local-dir ~/.cache/huggingface/hub/models--Qwen--Qwen2-VL-2B-Instruct
+
+# Or via hf-mirror:
+HF_ENDPOINT=https://hf-mirror.com huggingface-cli download Qwen/Qwen2-VL-2B-Instruct
+```
+
+**Memory (8GB GPU):**
+
+| Component | Memory | 
+|-----------|--------|
+| Qwen2-VL-2B (fp16) | ~4 GB |
+| DeBERTa blocker | ~0.8 GB |
+| Remaining for Qwen3-Embedding (Ollama) | ~1.2 GB |
+| **Total** | **~6 GB** ✓ |
+
+**Configuration:**
+
+```env
+MODEL_VISION=          # empty = local Qwen2-VL, true = use API vision mode
+```
+
+When `MODEL_VISION=true`, images are passed as base64 to the DECIDER model directly (requires vision-capable model).
+
 ## Forwarding & Routing
 
 The system has a **three-layer forwarding architecture**:
