@@ -332,6 +332,9 @@ class MCPClientAPI:
         """将请求消息转换为OpenAI API格式"""
         openai_messages = []
         
+        # Collect valid tool_call_ids to detect orphaned tool_calls
+        valid_tool_ids = {msg.tool_call_id for msg in messages if msg.role == "tool" and msg.tool_call_id}
+        
         # 检查是否有系统消息
         has_system_message = any(msg.role == "system" for msg in messages)
         
@@ -350,6 +353,12 @@ class MCPClientAPI:
                     "content": msg.content or ""
                 })
             elif msg.role == "assistant":
+                # Fix orphaned tool_calls: only keep calls that have matching tool results
+                if msg.tool_calls:
+                    valid_calls = [tc for tc in msg.tool_calls if tc.get("id", "") in valid_tool_ids]
+                    if not valid_calls:
+                        continue  # skip orphaned assistant with tool_calls
+                    msg.tool_calls = valid_calls
                 assistant_msg = {"role": "assistant"}
                 if msg.content:
                     assistant_msg["content"] = msg.content
