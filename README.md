@@ -328,18 +328,27 @@ Auto-detected on startup. If files are missing, falls back to regex-based detect
 
 ### 8. Vision Model (Optional — for image understanding)
 
-Uses [Qwen3-VL-4B-Instruct-FP8](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-FP8) — 4B params, native FP8 (~4GB). Excellent Chinese image understanding, runs comfortably on 8GB GPU.
+Uses [Qwen3-VL-4B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct) — 4B params, bf16. 4-bit quantization by default, uses ~2GB GPU memory. Works on Pascal+ GPUs.
+
+**Memory (8GB GPU):**
+
+| Component | Memory | 
+|-----------|--------|
+| Qwen3-VL-4B (4-bit) | ~2 GB |
+| DeBERTa blocker (CPU) | 0 GB |
+| Qwen3-Embedding (Ollama) | ~1.2 GB |
+| **Total** | **~3.2 GB** ✓ |
 
 **Download (choose one):**
 
 ```bash
 # Method 1: Modelscope (recommended for mainland China)
 pip install modelscope
-modelscope download Qwen/Qwen3-VL-4B-Instruct-FP8 \
-  --local_dir ~/.cache/huggingface/hub/models--Qwen--Qwen3-VL-4B-Instruct-FP8
+modelscope download Qwen/Qwen3-VL-4B-Instruct \
+  --local_dir ~/.cache/huggingface/hub/models--Qwen--Qwen3-VL-4B-Instruct
 
 # Method 2: HuggingFace
-huggingface-cli download Qwen/Qwen3-VL-4B-Instruct-FP8
+huggingface-cli download Qwen/Qwen3-VL-4B-Instruct
 
 # Method 3: Manual download (if above fail)
 mkdir -p ~/.cache/huggingface/hub/models--Qwen--Qwen2.5-VL-3B-Instruct

@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 MODEL_VISION = os.getenv("MODEL_VISION", "").lower()
 USE_API_VISION = MODEL_VISION == "true"
-VISION_MODEL_NAME = os.getenv("VISION_MODEL_NAME", "Qwen/Qwen3-VL-4B-Instruct-FP8")
+VISION_MODEL_NAME = os.getenv("VISION_MODEL_NAME", "Qwen/Qwen3-VL-4B-Instruct")
 VISION_MAX_TOKENS = int(os.getenv("VISION_MAX_TOKENS", "256"))
 VISION_4BIT = os.getenv("VISION_LOAD_IN_4BIT", "true").lower() != "false"
 
@@ -51,10 +51,15 @@ def _load_vision_model():
             model_path = cache_dir
 
         logger.info(f"Loading vision model: {model_path} ...")
+        model_kwargs = {"torch_dtype": torch.float16, "device_map": "auto"}
+        if VISION_4BIT:
+            from transformers import BitsAndBytesConfig
+            model_kwargs["quantization_config"] = BitsAndBytesConfig(
+                load_in_4bit=True,
+                bnb_4bit_compute_dtype=torch.float16,
+            )
         _vision_model = Qwen3VLForConditionalGeneration.from_pretrained(
-            model_path,
-            torch_dtype=torch.float16,
-            device_map="auto",
+            model_path, **model_kwargs
         )
         _vision_processor = AutoProcessor.from_pretrained(model_path)
         logger.info(f"Vision model loaded on {_vision_model.device}")
