@@ -51,12 +51,10 @@ def _load_vision_model():
             model_path = cache_dir
 
         logger.info(f"Loading vision model: {model_path} ...")
-        model_kwargs = {"torch_dtype": torch.float16, "device_map": "auto"}
-        if VISION_4BIT:
-            from transformers import BitsAndBytesConfig
-            model_kwargs["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True)
         _vision_model = Qwen3VLForConditionalGeneration.from_pretrained(
-            model_path, **model_kwargs
+            model_path,
+            torch_dtype=torch.float16,
+            device_map="auto",
         )
         _vision_processor = AutoProcessor.from_pretrained(model_path)
         logger.info(f"Vision model loaded on {_vision_model.device}")
