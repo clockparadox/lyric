@@ -593,8 +593,11 @@ class OneBotClient:
         ]
         prompt = _random.choice(PROACTIVE_PROMPTS)
         chat_id = f"onebot_private_{user_id}"
-        await chat_with_api(f"[系统主动对话] {prompt}", chat_id, is_admin=True, user_id="system")
-        await self.send_private_msg(user_id, "[戳...]")
+        reply = await chat_with_api(f"[系统主动对话] {prompt}", chat_id, is_admin=True, user_id="system")
+        if reply:
+            await self._send_reply(reply, user_id=user_id)
+        else:
+            await self.send_private_msg(user_id, "[戳...]")
 
     async def _send_reply(
         self, text: str, user_id: int = None, group_id: int = None
