@@ -220,7 +220,12 @@ def _clean_display_content(text: str) -> str:
 
 
 def _split_long_message(text: str, max_len: int = 2000) -> list:
-    """Split long text into chunks respecting QQ message length limits."""
+    """Split long text into chunks, first by \\r\\n then by length."""
+    # Split by \r\n for multi-message simulation
+    if "\r\n" in text:
+        parts = text.split("\r\n")
+        # Filter empty parts and strip whitespace
+        return [p.strip() for p in parts if p.strip()]
     if len(text) <= max_len:
         return [text]
     parts = []
@@ -669,13 +674,13 @@ class OneBotClient:
         parts = _split_long_message(text)
 
         for i, part in enumerate(parts):
-            msg = sticker + part if i == 0 else part
+            msg = sticker + part if i == 0 and sticker else part
             if group_id:
                 await self.send_group_msg(group_id, msg)
             elif user_id:
                 await self.send_private_msg(user_id, msg)
             if len(parts) > 1:
-                await asyncio.sleep(0.7)
+                await asyncio.sleep(0.8)  # small gap between multi-message chunks
 
     # ---- Event loop ----
 
