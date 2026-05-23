@@ -221,9 +221,9 @@ def _clean_display_content(text: str) -> str:
 
 def _split_long_message(text: str, max_len: int = 2000) -> list:
     """Split long text into chunks, first by \\r\\n then by length."""
-    # Split by ##SPLIT## marker for multi-message simulation
-    if "##SPLIT##" in text:
-        parts = [p.strip() for p in text.split("##SPLIT##") if p.strip()]
+    # Split by [split] marker for multi-message simulation
+    if "[split]" in text:
+        parts = [p.strip() for p in text.split("[split]") if p.strip()]
         if len(parts) > 1:
             return parts
         # Filter empty parts and strip whitespace
