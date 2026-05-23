@@ -88,6 +88,28 @@ async def _send_proactive():
                 if resp.status == 200:
                     result = await resp.text()
                     logger.info(f"Proactive triggered → chat_id={chat_id}, response={result[:100]}")
+                    # Send response back to user via OneBot callback
+                    from global_var import global_var
+                    if global_var.status_callback:
+                        # Unwrap JSON quotes
+                        if result and len(result) >= 2 and result[0] == '"' and result[-1] == '"':
+                            result = result[1:-1]
+                            result = result.replace('\\"', '"').replace("\\'", "'").replace("\\n", "\n")
+                        # Parse chat_id to extract user_id
+                        if chat_id.startswith("onebot_private_"):
+                            # Clean XML tags and splits for display
+                            import re as _re
+                            cleaned = _re.sub(r'<emo>[\s\S]*?</emo>', '', result)
+                            cleaned = _re.sub(r'<inf>[\s\S]*?</inf>', '', cleaned)
+                            cleaned = _re.sub(r'<photo>', '', cleaned)
+                            # Handle [split] by sending first part only
+                            parts = cleaned.split('[split]')
+                            for part in parts:
+                                part = part.strip()
+                                if part:
+                                    await global_var.status_callback(chat_id, part)
+                                    import asyncio as _asyncio
+                                    await _asyncio.sleep(0.5)
                 else:
                     logger.warning(f"Proactive API returned {resp.status}")
     except Exception as e:
