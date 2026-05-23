@@ -221,13 +221,10 @@ def _clean_display_content(text: str) -> str:
 
 def _split_long_message(text: str, max_len: int = 2000) -> list:
     """Split long text into chunks, first by \\r\\n then by length."""
-    # Split by \r\n marker — AI outputs literal "\r\n", API decode preserves \r
-    # After replace('\\n','\n'), \r remains as literal backslash-r
-    if "\\r" in text:
-        parts = text.split("\\r")
-        parts = [p.lstrip("\\n").lstrip("\n").strip() for p in parts if p.strip()]
+    # Split by ##SPLIT## marker for multi-message simulation
+    if "##SPLIT##" in text:
+        parts = [p.strip() for p in text.split("##SPLIT##") if p.strip()]
         if len(parts) > 1:
-            logger.info(f"Split response into {len(parts)} messages via \\r\\n")
             return parts
         # Filter empty parts and strip whitespace
         return [p.strip() for p in parts if p.strip()]
