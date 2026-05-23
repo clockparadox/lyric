@@ -305,6 +305,41 @@ except ImportError:
     logger.error("websockets library required. Install: pip install websockets")
 
 
+# === Message Batching ===
+# Combines rapid-fire messages within BATCH_TIMEOUT seconds into one
+
+BATCH_TIMEOUT = float(os.getenv("BATCH_TIMEOUT", "30"))
+_batch_buffers: dict[str, list[str]] = {}
+_batch_timers: dict[str, asyncio.Task] = {}
+_batch_callbacks: dict[str, object] = {}
+
+
+async def _flush_batch(user_key: str):
+    messages = _batch_buffers.pop(user_key, [])
+    _batch_timers.pop(user_key, None)
+    callback = _batch_callbacks.pop(user_key, None)
+    if not messages or not callback:
+        return
+    combined = "\n".join(messages)
+    await callback(combined)
+
+
+def _enqueue_batch(user_key: str, text: str, callback):
+    if user_key not in _batch_buffers:
+        _batch_buffers[user_key] = []
+    _batch_buffers[user_key].append(text)
+    _batch_callbacks[user_key] = callback
+    old_timer = _batch_timers.pop(user_key, None)
+    if old_timer:
+        old_timer.cancel()
+
+    async def delayed_flush():
+        await asyncio.sleep(BATCH_TIMEOUT)
+        await _flush_batch(user_key)
+
+    _batch_timers[user_key] = asyncio.create_task(delayed_flush())
+
+
 class OneBotClient:
     """OneBot v11 reverse WebSocket client for personal QQ account bot."""
 
@@ -474,9 +509,13 @@ class OneBotClient:
                 return
 
             admin = check_admin(str(user_id))
-            reply = await chat_with_api(text, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
+            user_key = f"batch_private_{user_id}"
 
-            await self._send_reply(reply, user_id=user_id)
+            async def _send_private(msg_text: str):
+                reply = await chat_with_api(msg_text, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
+                await self._send_reply(reply, user_id=user_id)
+
+            _enqueue_batch(user_key, text, _send_private)
 
         except Exception:
             logger.exception("Error handling private message")
@@ -580,9 +619,13 @@ class OneBotClient:
 
             # Pass is_admin flag to the API
             admin = check_admin(str(user_id))
-            reply = await chat_with_api(full_text, chat_id, is_admin=admin)
+            group_key = f"batch_group_{group_id}"
 
-            await self._send_reply(reply, group_id=group_id)
+            async def _send_group(msg_text: str):
+                reply = await chat_with_api(msg_text, chat_id, is_admin=admin)
+                await self._send_reply(reply, group_id=group_id)
+
+            _enqueue_batch(group_key, full_text, _send_group)
 
         except Exception:
             logger.exception("Error handling group message")
