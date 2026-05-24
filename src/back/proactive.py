@@ -95,14 +95,13 @@ async def _send_proactive():
                         if result and len(result) >= 2 and result[0] == '"' and result[-1] == '"':
                             result = result[1:-1]
                             result = result.replace('\\"', '"').replace("\\'", "'").replace("\\n", "\n")
-                        # Parse chat_id to extract user_id
-                        if chat_id.startswith("onebot_private_"):
+                        # Parse chat_id to extract user_id and send response
+                        if chat_id.startswith("onebot_") or chat_id == "default":
                             # Clean XML tags and splits for display
                             import re as _re
                             cleaned = _re.sub(r'<emo>[\s\S]*?</emo>', '', result)
                             cleaned = _re.sub(r'<inf>[\s\S]*?</inf>', '', cleaned)
                             cleaned = _re.sub(r'<photo>', '', cleaned)
-                            # Handle [split] by sending first part only
                             parts = cleaned.split('[split]')
                             for part in parts:
                                 part = part.strip()

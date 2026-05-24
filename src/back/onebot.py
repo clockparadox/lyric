@@ -873,6 +873,14 @@ async def _onebot_status_callback(chat_id: str, text: str):
         elif chat_id.startswith("onebot_private_"):
             user_id = int(chat_id.replace("onebot_private_", ""))
             await client.send_private_msg(user_id, text)
+        elif chat_id == "default":
+            # Fallback: find any active private chat from history
+            from global_var import global_var
+            for cid in global_var.today_conver_history_plus:
+                if cid.startswith("onebot_private_"):
+                    user_id = int(cid.replace("onebot_private_", ""))
+                    await client.send_private_msg(user_id, text)
+                    return
     except (ValueError, Exception):
         pass
 
