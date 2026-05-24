@@ -320,6 +320,7 @@ BATCH_TIMEOUT = float(os.getenv("BATCH_TIMEOUT", "30"))
 _batch_buffers: dict[str, list[str]] = {}
 _batch_timers: dict[str, asyncio.Task] = {}
 _batch_callbacks: dict[str, object] = {}
+_instant_mode: set[str] = set()  # users who have temporarily disabled batching
 
 
 async def _flush_batch(user_key: str):
@@ -511,6 +512,16 @@ class OneBotClient:
                 await self.send_private_msg(user_id, "[该消息因安全原因被拦截]")
                 return
 
+            # /instant — temporarily disable batching for this user
+            if text == "/instant":
+                _instant_mode.add(f"batch_private_{user_id}")
+                await self.send_private_msg(user_id, "[即时模式开启，消息不再合并]")
+                return
+            if text == "/uninstant":
+                _instant_mode.discard(f"batch_private_{user_id}")
+                await self.send_private_msg(user_id, "[即时模式关闭，消息恢复合并]")
+                return
+
             # Sanitize prompt injection
             text, threats = sanitize_message(text)
 
@@ -525,7 +536,10 @@ class OneBotClient:
                 reply = await chat_with_api(msg_text, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
                 await self._send_reply(reply, user_id=user_id)
 
-            _enqueue_batch(user_key, text, _send_private)
+            if user_key in _instant_mode:
+                await _send_private(text)
+            else:
+                _enqueue_batch(user_key, text, _send_private)
 
         except Exception:
             logger.exception("Error handling private message")
