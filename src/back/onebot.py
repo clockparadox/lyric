@@ -251,6 +251,7 @@ def _extract_plain_text(raw_message) -> tuple[str, list[dict] | None]:
     """
     files = []
     text_parts = []
+    quote_text = ""
 
     if isinstance(raw_message, list):
         for seg in raw_message:
@@ -267,6 +268,15 @@ def _extract_plain_text(raw_message) -> tuple[str, list[dict] | None]:
             elif seg_type == "file":
                 files.append(seg.get("data", {}))
                 text_parts.append("[文件]")
+            elif seg_type == "reply":
+                qid = seg.get("data", {}).get("id", "")
+                qtext = seg.get("data", {}).get("text", "")
+                if qtext:
+                    quote_text = qtext
+                elif qid:
+                    quote_text = f"[msg_id={qid}]"
+        if quote_text:
+            text_parts.insert(0, f"[引用: {quote_text}]\n")
         return "".join(text_parts).strip(), (files if files else None)
 
     # CQ string format
@@ -282,6 +292,13 @@ def _extract_plain_text(raw_message) -> tuple[str, list[dict] | None]:
             files.append(data)
         text_parts.append("[文件]")
     text = re.sub(r"\[CQ:file,[^\]]*\]", "[文件]", text)
+    # Handle CQ reply
+    reply_match = re.search(r"\[CQ:reply,id=(\d+)[^\]]*\]", text)
+    if reply_match:
+        qid = reply_match.group(1)
+        quote_text = f"[msg_id={qid}]"
+        text_parts.insert(0, f"[引用: {quote_text}]\n")
+    text = re.sub(r"\[CQ:reply,[^\]]*\]", "", text)
     text = re.sub(r"\[CQ:image,[^\]]*\]", "[图片]", text)
     text = re.sub(r"\[CQ:at,qq=(\d+)[^\]]*\]", r"@\1", text)
     text = re.sub(r"\[CQ:[^\]]+\]", "", text)
@@ -671,6 +688,35 @@ class OneBotClient:
             await self._send_reply(reply, user_id=user_id)
         elif STATUS_NOTIFY:
             await self.send_private_msg(user_id, "[戳...]")
+
+    async def _fetch_quote(self, raw_message) -> str:
+        """Extract quoted text from a reply message. Returns empty string if none."""
+        quote_text = ""
+        if not isinstance(raw_message, list):
+            return ""
+        for seg in raw_message:
+            if isinstance(seg, dict) and seg.get("type") == "reply":
+                qid = seg.get("data", {}).get("id", "")
+                qtext = seg.get("data", {}).get("text", "")
+                if qtext:
+                    return qtext
+                if qid:
+                    # Try to fetch original message via API
+                    try:
+                        result = await self._send_api("get_msg", {"message_id": int(qid)})
+                        if result:
+                            raw = result.get("raw_message", "") or result.get("message", "")
+                            if isinstance(raw, list):
+                                raw = "".join(
+                                    s.get("data", {}).get("text", "")
+                                    for s in raw if s.get("type") == "text"
+                                )
+                            if raw:
+                                return str(raw)[:200]
+                    except Exception:
+                        pass
+                    return f"[msg_id={qid}]"
+        return quote_text
 
     async def _send_reply(
         self, text: str, user_id: int = None, group_id: int = None
