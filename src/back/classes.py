@@ -23,7 +23,7 @@ class ChatMessage(BaseModel):
 class ChatCompletionRequest(BaseModel):
     model: Optional[str] = "None"
     messages: List[ChatMessage]
-    temperature: Optional[float] = 0.8
+    temperature: Optional[float] = 0.7
     top_p: Optional[float] = 0.9
     n: Optional[int] = 1
     stream: Optional[bool] = False
