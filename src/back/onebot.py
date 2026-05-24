@@ -61,6 +61,7 @@ ONEBOT_GROUP_ONLY_AT = os.getenv("ONEBOT_GROUP_ONLY_AT", "true").lower() != "fal
 
 # Rate limiting: max replies per second per chat
 RATE_LIMIT_INTERVAL = float(os.getenv("ONEBOT_RATE_LIMIT", "0.5"))
+STATUS_NOTIFY = os.getenv("STATUS_NOTIFY", "").lower() == "true"
 _last_reply_time: dict[str, float] = {}
 
 # === QQ Sticker Mapping ===
@@ -467,7 +468,8 @@ class OneBotClient:
             if image_urls:
                 logger.info(f"Found {len(image_urls)} image(s), running vision...")
                 for url in image_urls[:3]:
-                    await self.send_private_msg(user_id, "[正在看图...]")
+                    if STATUS_NOTIFY:
+                        await self.send_private_msg(user_id, "[正在看图...]")
                     desc = await _download_and_describe_image(url)
                     if desc:
                         text = f"{desc}\n{text}" if text else desc
@@ -481,7 +483,8 @@ class OneBotClient:
                     name = f.get("name", f.get("file_name", "file"))
                     if url:
                         logger.info(f"Private [{user_id}]: file {name}")
-                        await self.send_private_msg(user_id, f"[正在阅读 {name}...]")
+                        if STATUS_NOTIFY:
+                            await self.send_private_msg(user_id, f"[正在阅读 {name}...]")
                         extracted = await _download_and_extract_file(url, name)
                         if extracted:
                             text = f"[文件名: {name}]\n{extracted}\n\n{text}" if text else f"[文件名: {name}]\n{extracted}"
@@ -553,7 +556,8 @@ class OneBotClient:
             if image_urls:
                 logger.info(f"Found {len(image_urls)} image(s), running vision...")
                 for url in image_urls[:3]:
-                    await self.send_private_msg(user_id, "[正在看图...]")
+                    if STATUS_NOTIFY:
+                        await self.send_private_msg(user_id, "[正在看图...]")
                     desc = await _download_and_describe_image(url)
                     if desc:
                         text = f"{desc}\n{text}" if text else desc
@@ -566,7 +570,8 @@ class OneBotClient:
                     url = f.get("url", "")
                     name = f.get("name", f.get("file_name", "file"))
                     if url:
-                        await self.send_group_msg(group_id, f"[正在阅读 {name}...]")
+                        if STATUS_NOTIFY:
+                            await self.send_group_msg(group_id, f"[正在阅读 {name}...]")
                         extracted = await _download_and_extract_file(url, name)
                         if extracted:
                             text = f"[文件名: {name}]\n{extracted}\n\n{text}" if text else f"[文件名: {name}]\n{extracted}"
@@ -650,7 +655,7 @@ class OneBotClient:
         reply = await chat_with_api(f"[系统主动对话] {prompt}", chat_id, is_admin=True, user_id="system")
         if reply:
             await self._send_reply(reply, user_id=user_id)
-        else:
+        elif STATUS_NOTIFY:
             await self.send_private_msg(user_id, "[戳...]")
 
     async def _send_reply(

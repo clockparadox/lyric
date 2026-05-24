@@ -549,7 +549,8 @@ class MCPClientAPI:
                             continue
                         if tool_call.function.name == "query__query_graph": 
                             logger.info(f"[{ASSISTANT_NAME}正在回忆]")
-                            await self._notify_status(chat_id, f"[{ASSISTANT_NAME}正在回忆]")
+                            if os.getenv("STATUS_NOTIFY", "").lower() == "true":
+                                await self._notify_status(chat_id, f"[{ASSISTANT_NAME}正在回忆]")
                         result = await self.call_tool(tool_call.function.name, tool_args)
 
                         formatted_content = self._format_tool_result_content(result.content)
