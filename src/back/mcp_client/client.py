@@ -447,6 +447,7 @@ class MCPClientAPI:
         max_iterations = 8
         
         temp_messages = openai_messages.copy()
+        refusal_count = 0  # track consecutive model refusals
         
         while iteration < max_iterations:
             iteration += 1
@@ -482,6 +483,16 @@ class MCPClientAPI:
             # print(assistant_content)
             if assistant_content:
                 final_response = assistant_content
+
+            # Detecting model refusal — retry without saving to history
+            REFUSAL_PREFIX = "作为一个人工智能语言模型"
+            if not message.tool_calls and assistant_content.startswith(REFUSAL_PREFIX):
+                refusal_count += 1
+                if refusal_count <= 3:
+                    logger.warning(f"Model refused (attempt {refusal_count}/3), retrying...")
+                    continue
+            else:
+                refusal_count = 0
             
             if message.tool_calls:
                 tool_calls = []
