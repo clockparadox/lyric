@@ -471,14 +471,12 @@ class MCPClientAPI:
             message = response.choices[0].message
             assistant_content = message.content or ""
             # Strip "response" prefix that some models prepend to output
-            if assistant_content.startswith("response"):
-                assistant_content = assistant_content[len("response"):].strip()
+            import re as _re
+            assistant_content = _re.sub(r'^response[\s:：]*', '', assistant_content, flags=_re.IGNORECASE)
             # Fallback: if content is empty but reasoning_content has the response
             if not assistant_content and hasattr(message, 'reasoning_content') and message.reasoning_content:
                 rc = message.reasoning_content
-                # Strip "response" prefix that some models prepend
-                if rc.startswith("response"):
-                    rc = rc[len("response"):].strip()
+                rc = _re.sub(r'^response[\s:：]*', '', rc, flags=_re.IGNORECASE)
                 # If reasoning contains meaningful text, use it as content
                 if rc and len(rc) > 2:
                     assistant_content = rc
