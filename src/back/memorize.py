@@ -103,11 +103,10 @@ class Memorize:
 
             with open(file1, "r", encoding='utf-8') as f:
                 text = f.read()
-                text = text.replace("user", USERNAME)
-                text = text.replace("assistant", ASSISTANT_NAME)
                 text += (
                     "\n\n【时间提取要求】请同时提取事件时间，建立关系链：\n"
-                    "(Event)-[:HAPPENS_ON]->(Day-Month-Year)-[:BELONGS_TO]->(Month_Year)-[:BELONGS_TO]->(Year)"
+                    "(Event)-[:HAPPENS_ON]->(Day-Month-Year)-[:BELONGS_TO]->(Month_Year)-[:BELONGS_TO]->(Year)\n"
+                    "注意：对话中的【某某】表示说话人，请根据【】内的名字正确归属实体，勿混淆说话人。"
                 )
 
             await kg_builder.run_async(text=text)
@@ -122,15 +121,13 @@ class Memorize:
     async def create_from_str(self, text: str):
         driver = None
         try:
-            text = text.replace("user", USERNAME)
-            text = text.replace("assistant", ASSISTANT_NAME)
-
             # Instruct FREE-schema LLM to extract time hierarchy
             time_instruction = (
                 "\n\n【时间提取要求】请从以上对话中提取事件发生的时间，并建立以下关系链：\n"
                 "(Event)-[:HAPPENS_ON]->(Day-Month-Year)-[:BELONGS_TO]->(Month_Year)-[:BELONGS_TO]->(Year)\n"
                 "Day-Month-Year格式如'2026-05-22', Month_Year格式如'2026-05', Year格式如'2026'。\n"
-                "每个事件都必须关联到具体日期。"
+                "每个事件都必须关联到具体日期。\n"
+                "注意：对话中的【某某】表示说话人，请根据【】内的名字正确归属实体，勿混淆说话人。"
             )
             text = text + time_instruction
             driver = GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USERNAME, NEO4J_PASSWORD),encrypted=False)
@@ -208,7 +205,7 @@ class Memorize:
                 },
                 base_url=os.getenv("MEM_BASE_URL"),
                 api_key=os.getenv("MEM_API_KEY"),
-                timeout=1200, 
+                timeout=2400, 
             )
 
             kg_builder = SimpleKGPipeline(

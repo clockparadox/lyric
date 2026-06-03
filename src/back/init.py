@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from global_var import global_var
 import aiofiles
@@ -69,6 +70,9 @@ async def try_persist_memory() -> bool:
         if not (lastupdate < global_var.recent_conver[0]):
             return False
 
+    USERNAME = os.getenv("USERNAME", "user")
+    ASSISTANT_NAME = os.getenv("ASSISTANT_NAME", "lyric")
+
     data = ""
     if lastupdate:
         window_size = min(retention, len(global_var.recent_conver))
@@ -79,21 +83,32 @@ async def try_persist_memory() -> bool:
         file_path = _get_memory_plus_dir() / (global_var.recent_conver[i] + ".json")
         if file_path.exists():
             async with aiofiles.open(file_path, 'r', encoding='utf-8') as f:
-                data += await f.read()
+                raw = await f.read()
+            try:
+                parsed = json.loads(raw)
+            except json.JSONDecodeError:
+                data += raw
+                continue
+            if isinstance(parsed, list):
+                data += raw
+            elif isinstance(parsed, dict):
+                for chat_id, msgs in parsed.items():
+                    if not isinstance(msgs, list):
+                        data += raw
+                        break
+                    is_group = chat_id.startswith("onebot_group_")
+                    for msg in msgs:
+                        if not isinstance(msg, dict):
+                            continue
+                        role = msg.get("role", "")
+                        if role == "user" and not is_group:
+                            msg["role"] = USERNAME
+                        elif role == "assistant":
+                            msg["role"] = ASSISTANT_NAME
+                    data += json.dumps({chat_id: msgs}, ensure_ascii=False) + "\n"
 
     if not data.strip():
         return False
-
-    data = re.sub(
-        r'"role"\s*:\s*"user"',
-        f'"role": "{os.getenv("USERNAME", "user")}"',
-        data,
-    )
-    data = re.sub(
-        r'"role"\s*:\s*"assistant"',
-        f'"role": "{os.getenv("ASSISTANT_NAME", "lyric")}"',
-        data,
-    )
 
     mem = Memorize()
     try:
@@ -185,7 +200,7 @@ async def init():
 
     global_var.conver_history_plus = await load_short_time_mem()
 
-    await try_persist_memory()
+    asyncio.create_task(try_persist_memory())
     start_memory_persistence_loop()
 
 
