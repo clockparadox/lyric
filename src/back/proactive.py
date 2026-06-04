@@ -12,6 +12,7 @@ import os
 import asyncio
 import random
 import logging
+import time
 from datetime import datetime, timezone, timedelta
 
 logger = logging.getLogger(__name__)
@@ -60,7 +61,7 @@ async def _send_proactive():
         return
 
     prompt = random.choice(PROACTIVE_PROMPTS)
-    content = f"{PROACTIVE_TAG} {prompt}"
+    content = f"[{time.asctime()}] {PROACTIVE_TAG} {prompt}"
 
     # Pick the primary chat to send to
     from global_var import global_var

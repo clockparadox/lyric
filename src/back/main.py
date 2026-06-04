@@ -1,9 +1,11 @@
 import logging
+from pathlib import Path
 from classes import MemRequest, ChatCompletionRequest
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 import uvicorn
 import os
 from global_var import global_var
@@ -12,6 +14,7 @@ from api.get_servers import get_servers_imp
 from api.createmem import mem_imp
 from api.tool import get_tools_imp
 from api.chat import chat_completions_imp
+from api.env import get_env, update_env, get_neo4j_url, get_memory_files, EnvUpdateRequest
 from dotenv import load_dotenv
 from init import init, close
 
@@ -119,6 +122,52 @@ async def chat_completions(request: ChatCompletionRequest):
 async def help():
     logger.info("GET /doc requested")
     return {"help": "lyric"}
+
+
+# === Dashboard API ===
+@app.get("/api/env")
+async def api_get_env():
+    logger.info("GET /api/env")
+    try:
+        return await get_env()
+    except Exception as e:
+        logger.exception("Error in /api/env: %s", e)
+        return JSONResponse(status_code=500, content={"error": str(e)})
+
+
+@app.put("/api/env")
+async def api_update_env(request: EnvUpdateRequest):
+    logger.info("PUT /api/env with %d updates", len(request.updates))
+    try:
+        return await update_env(request)
+    except Exception as e:
+        logger.exception("Error updating .env: %s", e)
+        return JSONResponse(status_code=500, content={"error": str(e)})
+
+
+@app.get("/api/neo4j-url")
+async def api_neo4j_url():
+    try:
+        return await get_neo4j_url()
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"error": str(e)})
+
+
+@app.get("/api/env/memory-files")
+async def api_memory_files():
+    try:
+        return await get_memory_files()
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"error": str(e)})
+
+
+@app.get("/api/username")
+async def api_username():
+    return {"username": os.getenv("USERNAME", "user")}
+
+
+_STATIC_DIR = str(Path(__file__).parent / "static")
+app.mount("/dashboard", StaticFiles(directory=_STATIC_DIR, html=True), name="dashboard")
 
 
 if __name__ == "__main__":

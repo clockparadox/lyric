@@ -134,6 +134,25 @@ async def chat_with_api(user_message: str, chat_id: str, is_admin: bool = False,
         "is_admin": is_admin,
         "user_id": user_id,
     }
+    return await _post_chat(payload)
+
+
+async def chat_with_api_vision(text: str, image_data_urls: list, chat_id: str, is_admin: bool = False, user_id: str = "") -> Optional[str]:
+    """Forward message with images (as image_url) to the Lyric chat API."""
+    content = [{"type": "text", "text": f"[{time.asctime()}] {text}"}]
+    for url in image_data_urls:
+        content.append({"type": "image_url", "image_url": {"url": url}})
+    payload = {
+        "messages": [{"role": "user", "content": content}],
+        "chat_id": chat_id,
+        "is_admin": is_admin,
+        "user_id": user_id,
+    }
+    return await _post_chat(payload)
+
+
+async def _post_chat(payload: dict) -> Optional[str]:
+    """Send a payload to the Lyric chat API and return the text result."""
     session = _get_session()
     try:
         async with session.post(CHAT_API_URL, json=payload) as resp:
@@ -338,6 +357,7 @@ _batch_buffers: dict[str, list[str]] = {}
 _batch_timers: dict[str, asyncio.Task] = {}
 _batch_callbacks: dict[str, object] = {}
 _instant_mode: set[str] = set()  # users who have temporarily disabled batching
+_pending_reply: set[str] = set()  # chat keys with an API request in flight
 
 
 async def _flush_batch(user_key: str):
@@ -474,7 +494,6 @@ class OneBotClient:
                 return
 
             text, files = _extract_plain_text(raw_message)
-            # Process images: download and run vision model
             img_msg = event.get("message", raw_message)
             image_urls = []
             if isinstance(img_msg, list):
@@ -483,6 +502,7 @@ class OneBotClient:
                         url = seg.get("data", {}).get("url", "")
                         if url:
                             image_urls.append(url)
+            vision_data_urls = []
             if image_urls:
                 logger.info(f"Found {len(image_urls)} image(s), running vision...")
                 for url in image_urls[:3]:
@@ -490,8 +510,11 @@ class OneBotClient:
                         await self.send_private_msg(user_id, "[正在看图...]")
                     desc = await _download_and_describe_image(url)
                     if desc:
-                        text = f"{desc}\n{text}" if text else desc
-                        logger.info(f"Vision result: {desc[:200]}")
+                        if desc.startswith("data:"):
+                            vision_data_urls.append(desc)
+                        else:
+                            text = f"{desc}\n{text}" if text else desc
+                            logger.info(f"Vision result: {desc[:200]}")
                     else:
                         logger.warning("Vision returned no description — model not loaded?")
             # Process file attachments
@@ -549,13 +572,33 @@ class OneBotClient:
             admin = check_admin(str(user_id))
             user_key = f"batch_private_{user_id}"
 
-            async def _send_private(msg_text: str):
-                reply = await chat_with_api(msg_text, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
-                await self._send_reply(reply, user_id=user_id)
-
-            if user_key in _instant_mode:
-                await _send_private(text)
+            if chat_key in _pending_reply:
+                async def _send_private_queued(msg_text: str):
+                    reply = await chat_with_api(msg_text, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
+                    await self._send_reply(reply, user_id=user_id)
+                _enqueue_batch(user_key, text, _send_private_queued)
+            elif vision_data_urls:
+                _pending_reply.add(chat_key)
+                try:
+                    reply = await chat_with_api_vision(text, vision_data_urls, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
+                    await self._send_reply(reply, user_id=user_id)
+                finally:
+                    _pending_reply.discard(chat_key)
+            elif user_key in _instant_mode:
+                _pending_reply.add(chat_key)
+                try:
+                    reply = await chat_with_api(text, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
+                    await self._send_reply(reply, user_id=user_id)
+                finally:
+                    _pending_reply.discard(chat_key)
             else:
+                async def _send_private(msg_text: str):
+                    _pending_reply.add(chat_key)
+                    try:
+                        reply = await chat_with_api(msg_text, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
+                        await self._send_reply(reply, user_id=user_id)
+                    finally:
+                        _pending_reply.discard(chat_key)
                 _enqueue_batch(user_key, text, _send_private)
 
         except Exception:
@@ -574,7 +617,7 @@ class OneBotClient:
             if not group_id or not raw_message:
                 return
 
-            text, files = _extract_plain_text(raw_message)
+            text, img_msg, files = _extract_plain_text(raw_message)
             # Process images: download and run vision model
             img_msg = event.get("message", raw_message)
             image_urls = []
@@ -584,6 +627,7 @@ class OneBotClient:
                         url = seg.get("data", {}).get("url", "")
                         if url:
                             image_urls.append(url)
+            vision_data_urls = []
             if image_urls:
                 logger.info(f"Found {len(image_urls)} image(s), running vision...")
                 for url in image_urls[:3]:
@@ -591,8 +635,11 @@ class OneBotClient:
                         await self.send_private_msg(user_id, "[正在看图...]")
                     desc = await _download_and_describe_image(url)
                     if desc:
-                        text = f"{desc}\n{text}" if text else desc
-                        logger.info(f"Vision result: {desc[:200]}")
+                        if desc.startswith("data:"):
+                            vision_data_urls.append(desc)
+                        else:
+                            text = f"{desc}\n{text}" if text else desc
+                            logger.info(f"Vision result: {desc[:200]}")
                     else:
                         logger.warning("Vision returned no description — model not loaded?")
             # Process file attachments
@@ -664,11 +711,27 @@ class OneBotClient:
             admin = check_admin(str(user_id))
             group_key = f"batch_group_{group_id}"
 
-            async def _send_group(msg_text: str):
-                reply = await chat_with_api(msg_text, chat_id, is_admin=admin)
-                await self._send_reply(reply, group_id=group_id)
-
-            _enqueue_batch(group_key, full_text, _send_group)
+            if chat_key in _pending_reply:
+                async def _send_group_queued(msg_text: str):
+                    reply = await chat_with_api(msg_text, chat_id, is_admin=admin)
+                    await self._send_reply(reply, group_id=group_id)
+                _enqueue_batch(group_key, full_text, _send_group_queued)
+            elif vision_data_urls:
+                _pending_reply.add(chat_key)
+                try:
+                    reply = await chat_with_api_vision(full_text, vision_data_urls, chat_id, is_admin=admin)
+                    await self._send_reply(reply, group_id=group_id)
+                finally:
+                    _pending_reply.discard(chat_key)
+            else:
+                async def _send_group(msg_text: str):
+                    _pending_reply.add(chat_key)
+                    try:
+                        reply = await chat_with_api(msg_text, chat_id, is_admin=admin)
+                        await self._send_reply(reply, group_id=group_id)
+                    finally:
+                        _pending_reply.discard(chat_key)
+                _enqueue_batch(group_key, full_text, _send_group)
 
         except Exception:
             logger.exception("Error handling group message")

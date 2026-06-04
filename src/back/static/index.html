@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lyric Dashboard</title>
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface-2: #1c2333;
+    --border: #30363d;
+    --text: #e6edf3;
+    --text-muted: #8b949e;
+    --accent: #58a6ff;
+    --accent-dim: #1f6feb;
+    --green: #3fb950;
+    --orange: #d29922;
+    --red: #f85149;
+    --purple: #a371f7;
+    --radius: 8px;
+    --radius-sm: 6px;
+    --shadow: 0 2px 8px rgba(0,0,0,.3);
+    font-family: -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif;
+  }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Header */
+  .header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .header h1 {
+    font-size: 20px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .header h1 span { color: var(--accent); }
+  .header .badge {
+    font-size: 11px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    padding: 2px 10px;
+    border-radius: 20px;
+    color: var(--text-muted);
+  }
+
+  /* Tabs */
+  .tabs {
+    display: flex;
+    gap: 0;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    overflow-x: auto;
+  }
+  .tab {
+    padding: 12px 20px;
+    cursor: pointer;
+    color: var(--text-muted);
+    font-size: 14px;
+    font-weight: 500;
+    border-bottom: 2px solid transparent;
+    transition: all .15s;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    user-select: none;
+  }
+  .tab:hover { color: var(--text); background: var(--surface-2); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .tab svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Main content */
+  .main {
+    flex: 1;
+    padding: 24px;
+    max-width: 1100px;
+    margin: 0 auto;
+    width: 100%;
+  }
+
+  /* Cards */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    margin-bottom: 16px;
+    box-shadow: var(--shadow);
+  }
+  .card-title {
+    font-size: 15px;
+    font-weight: 600;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .card-title .count {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-muted);
+    background: var(--surface-2);
+    padding: 0 8px;
+    border-radius: 10px;
+  }
+
+  /* Form elements */
+  input, select, textarea {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius-sm);
+    padding: 8px 12px;
+    font-size: 13px;
+    font-family: inherit;
+    transition: border-color .15s;
+    width: 100%;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    font-weight: 500;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    cursor: pointer;
+    transition: all .15s;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--surface); border-color: var(--text-muted); }
+  .btn-primary { background: var(--accent-dim); border-color: var(--accent); color: #fff; }
+  .btn-primary:hover { background: var(--accent); }
+  .btn-danger { background: #501; border-color: var(--red); color: var(--red); }
+  .btn-danger:hover { background: #601; }
+  .btn-success { background: #052; border-color: var(--green); color: var(--green); }
+  .btn-success:hover { background: #064; }
+  .btn-sm { padding: 4px 10px; font-size: 12px; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+
+  /* Table-like env list */
+  .env-list { list-style: none; }
+  .env-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .env-item:last-child { border-bottom: none; }
+  .env-key {
+    font-family: "SF Mono","Fira Code","Consolas",monospace;
+    font-size: 12px;
+    color: var(--purple);
+    min-width: 220px;
+    flex-shrink: 0;
+    word-break: break-all;
+  }
+  .env-val {
+    flex: 1;
+    font-family: "SF Mono","Fira Code","Consolas",monospace;
+    font-size: 12px;
+    color: var(--text-muted);
+    word-break: break-all;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .env-val.secret { color: var(--orange); }
+  .env-actions {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .env-edit-inline {
+    display: flex;
+    gap: 6px;
+    flex: 1;
+    align-items: center;
+  }
+  .env-edit-inline input {
+    flex: 1;
+    font-family: "SF Mono","Fira Code","Consolas",monospace;
+    font-size: 12px;
+  }
+
+  /* Search */
+  .search-bar {
+    position: relative;
+    margin-bottom: 12px;
+  }
+  .search-bar input { padding-left: 32px; }
+  .search-bar .icon {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 12px 20px;
+    border-radius: var(--radius);
+    box-shadow: 0 4px 20px rgba(0,0,0,.5);
+    font-size: 13px;
+    z-index: 999;
+    animation: slideIn .2s ease;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .toast.success { border-left: 3px solid var(--green); }
+  .toast.error { border-left: 3px solid var(--red); }
+  .toast.info { border-left: 3px solid var(--accent); }
+  @keyframes slideIn { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+  /* Neo4j card */
+  .neo4j-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .neo4j-card .info { flex: 1; }
+  .neo4j-card .info .label { font-size: 12px; color: var(--text-muted); margin-bottom: 4px; }
+  .neo4j-card .info .url { font-family: monospace; font-size: 14px; color: var(--accent); }
+
+  /* Memory section */
+  .mem-file-path {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .mem-file-path input { flex: 1; }
+  .mem-status {
+    font-size: 13px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    margin-top: 8px;
+  }
+  .mem-status.success { background: #052; color: var(--green); }
+  .mem-status.error { background: #501; color: var(--red); }
+  .mem-status.waiting { background: var(--surface-2); color: var(--text-muted); }
+  .mem-status.loading { background: var(--surface-2); color: var(--accent); }
+
+  /* Stats row */
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  .stat {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+  }
+  .stat .stat-value { font-size: 22px; font-weight: 600; }
+  .stat .stat-label { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+  @media (max-width: 700px) {
+    .header { padding: 12px 16px; }
+    .tabs { padding: 0 12px; }
+    .main { padding: 16px; }
+    .env-key { min-width: 120px; }
+    .env-item { flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="header">
+    <h1><span>&#9670;</span> Lyric Dashboard</h1>
+    <span class="badge">{{ mode === 'env' ? 'Environment' : mode === 'mem' ? 'Memory' : 'Database' }}</span>
+  </header>
+
+  <nav class="tabs">
+    <div class="tab" :class="{ active: mode === 'env' }" @click="mode = 'env'; toast = null">
+      <svg viewBox="0 0 24 24"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/><path d="M4 11v6"/><path d="M20 11v6"/></svg>
+      Environment
+    </div>
+    <div class="tab" :class="{ active: mode === 'mem' }" @click="mode = 'mem'; toast = null">
+      <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 6v6l4 2"/></svg>
+      Memory
+    </div>
+    <div class="tab" :class="{ active: mode === 'neo' }" @click="mode = 'neo'; toast = null">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v6m0 8v6M2 12h6m8 0h6"/></svg>
+      Neo4j
+    </div>
+  </nav>
+
+  <div class="main">
+
+    <!-- ==== ENV TAB ==== -->
+    <div v-if="mode === 'env'">
+      <div class="stats">
+        <div class="stat"><div class="stat-value">{{ envVars.length }}</div><div class="stat-label">Variables</div></div>
+        <div class="stat"><div class="stat-value">{{ envVars.filter(v => v.secret).length }}</div><div class="stat-label">Secrets</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+          .env <span class="count">{{ envPath }}</span>
+          <span style="flex:1"></span>
+          <button class="btn btn-sm" @click="refreshEnv" :disabled="loadingEnv">&#x21bb; Refresh</button>
+        </div>
+
+        <div class="search-bar">
+          <span class="icon">&#128269;</span>
+          <input v-model="envSearch" placeholder="Filter variables..." />
+        </div>
+
+        <div v-if="loadingEnv" style="text-align:center;padding:20px;color:var(--text-muted);">Loading...</div>
+        <ul v-else class="env-list">
+          <li v-for="v in filteredEnv" :key="v.line" class="env-item">
+            <template v-if="editingKey === v.key">
+              <div class="env-edit-inline">
+                <input v-model="editValue" @keyup.enter="saveSingle(v.key)" @keyup.escape="cancelEdit" :type="v.secret ? 'text' : 'text'" :placeholder="v.secret ? '(secret)' : ''" />
+                <button class="btn btn-sm btn-success" @click="saveSingle(v.key)">Save</button>
+                <button class="btn btn-sm" @click="cancelEdit">Cancel</button>
+              </div>
+            </template>
+            <template v-else>
+              <div class="env-key">{{ v.key || '&nbsp;' }}</div>
+              <div class="env-val" :class="{ secret: v.secret }">{{ v.key ? (v.secret ? v.display : v.value) : '&nbsp;' }}</div>
+              <div class="env-actions" v-if="v.key">
+                <button class="btn btn-sm" @click="startEdit(v.key, v.value)">Edit</button>
+                <button v-if="v.secret" class="btn btn-sm" @click="toggleShow(v.key)">{{ shownKeys[v.key] ? 'Hide' : 'Show' }}</button>
+              </div>
+            </template>
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- ==== MEM TAB ==== -->
+    <div v-if="mode === 'mem'">
+      <div class="card">
+        <div class="card-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 12h6"/><path d="M12 9v6"/></svg>
+          Manual Memory Persistence
+        </div>
+        <p style="font-size:13px;color:var(--text-muted);margin-bottom:12px;">
+          Trigger the Neo4j knowledge graph builder on a <code>.txt</code> or <code>.json</code> file.
+        </p>
+        <div class="mem-file-path">
+          <input v-model="memFilePath" placeholder="Path to .txt or .json file, e.g. /home/.../file.txt" @keyup.enter="triggerMem" />
+          <button class="btn btn-primary" @click="triggerMem" :disabled="memLoading || !memFilePath.trim()">
+            {{ memLoading ? 'Processing...' : 'Create Memory' }}
+          </button>
+        </div>
+        <div v-if="memResult" class="mem-status" :class="memStatusClass">{{ memResult }}</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+          Recent Memory Files
+        </div>
+        <div v-if="memFiles.length === 0" style="color:var(--text-muted);font-size:13px;padding:8px 0;">No memory files found.</div>
+        <ul v-else style="list-style:none;">
+          <li v-for="f in memFiles" :key="f" style="padding:6px 0;font-family:monospace;font-size:12px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:var(--text-muted);word-break:break-all;flex:1;">{{ f }}</span>
+            <button class="btn btn-sm" @click="memFilePath = f" style="flex-shrink:0;">Use</button>
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- ==== NEO4J TAB ==== -->
+    <div v-if="mode === 'neo'">
+      <div class="card">
+        <div class="card-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v6m0 8v6M2 12h6m8 0h6"/></svg>
+          Neo4j Browser
+        </div>
+        <div class="neo4j-card">
+          <div class="info">
+            <div class="label">Connect to Neo4j Browser</div>
+            <div class="url">{{ neo4jUrl || 'Loading...' }}</div>
+            <div class="label" style="margin-top:8px;">Raw URI: <code style="font-size:12px;">{{ neo4jRaw }}</code></div>
+          </div>
+          <a :href="neo4jUrl" target="_blank" rel="noopener" class="btn btn-primary" :class="{ disabled: !neo4jUrl }">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            Open Neo4j Browser
+          </a>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          Quick Reference
+        </div>
+        <div style="font-size:13px;color:var(--text-muted);line-height:1.8;">
+          <p><strong style="color:var(--text);">Common Cypher Queries:</strong></p>
+          <pre style="background:var(--bg);padding:10px;border-radius:var(--radius-sm);margin-top:6px;font-size:12px;overflow-x:auto;">
+<code style="color:var(--accent);">// View all nodes
+MATCH (n) RETURN n LIMIT 50
+
+// View your person node
+MATCH (p:Person {name: '{{ username }}'}) RETURN p
+
+// View your relationships
+MATCH (p:Person {name: '{{ username }}'})-[r]->(n) RETURN p, r, n
+
+// View all preferences
+MATCH (p:Person)-[r:LIKES|DISLIKES]->(pref:Preference) RETURN p, r, pref
+
+// View all events
+MATCH (p:Person)-[:EXPERIENCES]->(e:Event) RETURN p, e
+
+// View all people
+MATCH (p:Person) RETURN p</code></pre>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Toast -->
+  <div v-if="toast" class="toast" :class="toast.type" @click="toast = null">
+    <span v-html="toast.message"></span>
+  </div>
+</div>
+
+<script>
+const { createApp, ref, computed, onMounted, watch } = Vue;
+
+createApp({
+  setup() {
+    const mode = ref('env');
+    const toast = ref(null);
+
+    // Env
+    const envVars = ref([]);
+    const envPath = ref('.env');
+    const envSearch = ref('');
+    const loadingEnv = ref(false);
+    const editingKey = ref(null);
+    const editValue = ref('');
+    const shownKeys = ref({});
+
+    const filteredEnv = computed(() => {
+      const q = envSearch.value.toLowerCase();
+      if (!q) return envVars.value;
+      return envVars.value.filter(v => v.key.toLowerCase().includes(q) || v.value.toLowerCase().includes(q));
+    });
+
+    const showToast = (message, type = 'info') => {
+      toast.value = { message, type };
+      setTimeout(() => { toast.value = null; }, 4000);
+    };
+
+    async function refreshEnv() {
+      loadingEnv.value = true;
+      try {
+        const res = await fetch('/api/env');
+        const data = await res.json();
+        envVars.value = data.vars || [];
+      } catch (e) {
+        showToast('Failed to load .env: ' + e.message, 'error');
+      } finally {
+        loadingEnv.value = false;
+      }
+    }
+
+    function startEdit(key, value) {
+      editingKey.value = key;
+      editValue.value = value || '';
+    }
+
+    function cancelEdit() {
+      editingKey.value = null;
+      editValue.value = '';
+    }
+
+    async function saveSingle(key) {
+      try {
+        const res = await fetch('/api/env', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ updates: { [key]: editValue.value } }),
+        });
+        const data = await res.json();
+        if (data.status === 'ok') {
+          showToast(`Updated <strong>${key}</strong>`, 'success');
+          editingKey.value = null;
+          editValue.value = '';
+          await refreshEnv();
+        } else {
+          showToast(data.error || 'Failed to save', 'error');
+        }
+      } catch (e) {
+        showToast('Failed to save: ' + e.message, 'error');
+      }
+    }
+
+    function toggleShow(key) {
+      if (shownKeys.value[key]) {
+        delete shownKeys.value[key];
+      } else {
+        shownKeys.value[key] = true;
+      }
+    }
+
+    // Watch for shownKeys changes — update display
+    watch(shownKeys, () => {
+      const updated = envVars.value.map(v => {
+        if (v.secret && shownKeys.value[v.key]) {
+          return { ...v, display: v.value };
+        } else if (v.secret && !shownKeys.value[v.key]) {
+          const val = v.value;
+          let display = val;
+          if (val.length > 8) display = val.slice(0, 4) + '*'.repeat(val.length - 8) + val.slice(-4);
+          else if (val.length > 0) display = '*'.repeat(val.length);
+          return { ...v, display };
+        }
+        return v;
+      });
+      envVars.value = updated;
+    }, { deep: true });
+
+    // Memory
+    const memFilePath = ref('');
+    const memLoading = ref(false);
+    const memResult = ref(null);
+    const memStatusClass = ref('');
+    const memFiles = ref([]);
+
+    async function triggerMem() {
+      const path = memFilePath.value.trim();
+      if (!path) return;
+      memLoading.value = true;
+      memResult.value = 'Processing...';
+      memStatusClass.value = 'loading';
+      try {
+        const res = await fetch('/createmem', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ file: path }),
+        });
+        const data = await res.json();
+        if (data.response) {
+          const status = data.response.status || 'unknown';
+          const msg = data.response.message || '';
+          memResult.value = `Status: ${status}` + (msg ? ` — ${msg}` : '');
+          memStatusClass.value = status === 'success' ? 'success' : 'error';
+          showToast(`Memory persistence: ${status}`, status === 'success' ? 'success' : 'error');
+        } else if (data.error) {
+          memResult.value = 'Error: ' + data.error;
+          memStatusClass.value = 'error';
+          showToast('Error: ' + data.error, 'error');
+        } else {
+          memResult.value = JSON.stringify(data);
+          memStatusClass.value = 'waiting';
+        }
+      } catch (e) {
+        memResult.value = 'Request failed: ' + e.message;
+        memStatusClass.value = 'error';
+        showToast('Request failed: ' + e.message, 'error');
+      } finally {
+        memLoading.value = false;
+      }
+    }
+
+    async function loadMemFiles() {
+      try {
+        const res = await fetch('/api/env/memory-files');
+        if (res.ok) {
+          const data = await res.json();
+          memFiles.value = data.files || [];
+        }
+      } catch (_) {}
+    }
+
+    // Neo4j
+        const neo4jUrl = ref('');
+        const neo4jRaw = ref('');
+        const username = ref('user');
+
+        async function loadNeo4j() {
+          try {
+            const res = await fetch('/api/neo4j-url');
+            if (res.ok) {
+              const data = await res.json();
+              neo4jUrl.value = data.url || '';
+              neo4jRaw.value = data.raw_uri || '';
+            }
+          } catch (_) {}
+        }
+
+        async function loadUsername() {
+          try {
+            const res = await fetch('/api/username');
+            if (res.ok) {
+              const data = await res.json();
+              username.value = data.username || 'user';
+            }
+          } catch (_) {}
+        }
+
+        onMounted(() => {
+          refreshEnv();
+          loadMemFiles();
+          loadNeo4j();
+          loadUsername();
+        });
+
+    return {
+      mode, toast, showToast,
+      envVars, envPath, envSearch, loadingEnv, editingKey, editValue, shownKeys,
+      filteredEnv, refreshEnv, startEdit, cancelEdit, saveSingle, toggleShow,
+      memFilePath, memLoading, memResult, memStatusClass, memFiles,
+      triggerMem,
+      neo4jUrl, neo4jRaw, username,
+    };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>
