@@ -457,6 +457,10 @@ class MCPClientAPI:
                     model=DECIDER_MODEL_NAME,
                     messages=temp_messages,
                     extra_body={
+                        "thinking": {
+                            "type": "enabled",
+                            "reasoning_effort": "max",
+                        },
                     },
                     tools=self._get_tools_for_user(request.is_admin),
                     tool_choice="auto" if self.available_tools else None,
@@ -470,13 +474,9 @@ class MCPClientAPI:
             # print(response)
             message = response.choices[0].message
             assistant_content = message.content or ""
-            # Strip "response" prefix that some models prepend to output
-            import re as _re
-            assistant_content = _re.sub(r'^response[\s:：]*', '', assistant_content, flags=_re.IGNORECASE)
             # Fallback: if content is empty but reasoning_content has the response
             if not assistant_content and hasattr(message, 'reasoning_content') and message.reasoning_content:
                 rc = message.reasoning_content
-                rc = _re.sub(r'^response[\s:：]*', '', rc, flags=_re.IGNORECASE)
                 # If reasoning contains meaningful text, use it as content
                 if rc and len(rc) > 2:
                     assistant_content = rc

@@ -738,6 +738,7 @@ class OneBotClient:
                 sticker = f"[CQ:face,id={_random.choice(faces)}] "
 
         text = _clean_display_content(text)
+        text = re.sub(r'^response[\s:：]*', '', text, flags=re.IGNORECASE)
         parts = _split_long_message(text)
 
         for i, part in enumerate(parts):
