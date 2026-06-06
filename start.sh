@@ -127,7 +127,7 @@ fi
 # ====== Step 2: Start API Server ======
 
 log "Starting API server..."
-uv run python "$BACK_DIR/main.py" "$USERNAME" "$MCP_CONFIG" > "$LOG_DIR/api.log" 2>&1 &
+"$DIR/.venv/bin/python"  "$BACK_DIR/main.py" "$USERNAME" "$MCP_CONFIG" > "$LOG_DIR/api.log" 2>&1 &
 API_PID=$!
 log "API server PID: $API_PID (logs: $LOG_DIR/api.log)"
 

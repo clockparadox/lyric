@@ -357,7 +357,13 @@ _batch_buffers: dict[str, list[str]] = {}
 _batch_timers: dict[str, asyncio.Task] = {}
 _batch_callbacks: dict[str, object] = {}
 _instant_mode: set[str] = set()  # users who have temporarily disabled batching
-_pending_reply: set[str] = set()  # chat keys with an API request in flight
+_chat_locks: dict[str, asyncio.Lock] = {}
+
+
+def _get_chat_lock(chat_key: str) -> asyncio.Lock:
+    if chat_key not in _chat_locks:
+        _chat_locks[chat_key] = asyncio.Lock()
+    return _chat_locks[chat_key]
 
 
 async def _flush_batch(user_key: str):
@@ -571,34 +577,25 @@ class OneBotClient:
 
             admin = check_admin(str(user_id))
             user_key = f"batch_private_{user_id}"
+            lock = _get_chat_lock(chat_key)
 
-            if chat_key in _pending_reply:
-                async def _send_private_queued(msg_text: str):
-                    reply = await chat_with_api(msg_text, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
-                    await self._send_reply(reply, user_id=user_id)
-                _enqueue_batch(user_key, text, _send_private_queued)
-            elif vision_data_urls:
-                _pending_reply.add(chat_key)
-                try:
-                    reply = await chat_with_api_vision(text, vision_data_urls, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
-                    await self._send_reply(reply, user_id=user_id)
-                finally:
-                    _pending_reply.discard(chat_key)
+            if vision_data_urls:
+                async def _send_vision(_msg: str):
+                    async with lock:
+                        reply = await chat_with_api_vision(_msg, vision_data_urls, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
+                        await self._send_reply(reply, user_id=user_id)
+                await _send_vision(text)
             elif user_key in _instant_mode:
-                _pending_reply.add(chat_key)
-                try:
-                    reply = await chat_with_api(text, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
-                    await self._send_reply(reply, user_id=user_id)
-                finally:
-                    _pending_reply.discard(chat_key)
+                async def _send_instant(_msg: str):
+                    async with lock:
+                        reply = await chat_with_api(_msg, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
+                        await self._send_reply(reply, user_id=user_id)
+                await _send_instant(text)
             else:
                 async def _send_private(msg_text: str):
-                    _pending_reply.add(chat_key)
-                    try:
+                    async with lock:
                         reply = await chat_with_api(msg_text, f"onebot_private_{user_id}", is_admin=admin, user_id=str(user_id))
                         await self._send_reply(reply, user_id=user_id)
-                    finally:
-                        _pending_reply.discard(chat_key)
                 _enqueue_batch(user_key, text, _send_private)
 
         except Exception:
@@ -711,26 +708,19 @@ class OneBotClient:
             admin = check_admin(str(user_id))
             group_key = f"batch_group_{group_id}"
 
-            if chat_key in _pending_reply:
-                async def _send_group_queued(msg_text: str):
-                    reply = await chat_with_api(msg_text, chat_id, is_admin=admin)
-                    await self._send_reply(reply, group_id=group_id)
-                _enqueue_batch(group_key, full_text, _send_group_queued)
-            elif vision_data_urls:
-                _pending_reply.add(chat_key)
-                try:
-                    reply = await chat_with_api_vision(full_text, vision_data_urls, chat_id, is_admin=admin)
-                    await self._send_reply(reply, group_id=group_id)
-                finally:
-                    _pending_reply.discard(chat_key)
+            lock = _get_chat_lock(chat_key)
+
+            if vision_data_urls:
+                async def _send_group_vision(_msg: str):
+                    async with lock:
+                        reply = await chat_with_api_vision(_msg, vision_data_urls, chat_id, is_admin=admin)
+                        await self._send_reply(reply, group_id=group_id)
+                await _send_group_vision(full_text)
             else:
                 async def _send_group(msg_text: str):
-                    _pending_reply.add(chat_key)
-                    try:
+                    async with lock:
                         reply = await chat_with_api(msg_text, chat_id, is_admin=admin)
                         await self._send_reply(reply, group_id=group_id)
-                    finally:
-                        _pending_reply.discard(chat_key)
                 _enqueue_batch(group_key, full_text, _send_group)
 
         except Exception:
