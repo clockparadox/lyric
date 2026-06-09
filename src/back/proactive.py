@@ -17,7 +17,7 @@ from datetime import datetime, timezone, timedelta
 
 logger = logging.getLogger(__name__)
 
-TZ = timezone(timedelta(hours=3))
+TZ = timezone(timedelta(hours=float(os.getenv("PROACTIVE_TZ", "8"))))
 
 PROACTIVE_ENABLE = os.getenv("PROACTIVE_ENABLE", "").lower() == "true"
 PROACTIVE_START = int(os.getenv("PROACTIVE_START", "10"))
