@@ -110,22 +110,3 @@ src/back/
 tests/               memory persistence, skills, telebot
 ```
 
-## Limitations
-
-These are the parts I have not solved, and they are the interesting ones.
-
-- **Memory promotion is a heuristic.** Writing to the graph every 3 days is a guess. What matters is when to write and at what granularity, and that decision directly controls what retrieval can recall later. There is no principled policy here yet.
-- **Tool routing degrades as the tool set grows.** Prefix routing is exact string matching, so when two tools have similar descriptions the model picks the wrong server. Currently mitigated only by hand-tuning tool descriptions.
-- **The 8-iteration cap is arbitrary.** Long tasks fail somewhere inside the loop and I have not measured where.
-- **Injection detection is bolted on.** A classifier at the input boundary does not cover indirect injection arriving inside tool results, which is the realistic attack surface for an agent with shell access.
-- **One user, one process.** Conversation state is a global singleton. It is a personal agent, not a service.
-
-## Testing
-
-```bash
-uv run pytest tests/
-```
-
-## License
-
-MIT
